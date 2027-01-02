@@ -932,7 +932,7 @@ pub struct Chart {
     shift: bool,
     /// Where drawing anchors are pulled: nowhere, a bar's price when near it, or always.
     magnet: Magnet,
-    /// Ctrl held: a weak magnet for as long as it is, when the magnet is off.
+    /// Ctrl held: a strong magnet for as long as it is, whichever is chosen.
     ctrl: bool,
     /// The press under way is a finger's, not a mouse's.
     touch_input: bool,
@@ -2322,12 +2322,9 @@ impl Chart {
         self.pinned &= touch;
     }
 
-    /// The magnet in force: the chosen one, or a weak one while Ctrl is held over none.
+    /// The magnet in force: the chosen one, or a strong one while Ctrl is held.
     fn magnet_now(&self) -> Magnet {
-        match self.magnet {
-            Magnet::Off if self.ctrl => Magnet::Weak,
-            m => m,
-        }
+        if self.ctrl { Magnet::Strong } else { self.magnet }
     }
 
     pub fn set_magnet(&mut self, magnet: Magnet) {
@@ -5683,7 +5680,7 @@ impl Chart {
 
     /// With the magnet on, the crosshair stands where an anchor would land:
     /// on the bar's open, high, low or close — always when
-    /// strong, when near one when weak (or Ctrl held), else on a whole tick.
+    /// strong (or Ctrl held), when near one when weak, else on a whole tick.
     pub fn held_at(&self, x: f32, y: f32) -> Option<f64> {
         if self.magnet_now() == Magnet::Off || self.pane_at(y) != Some(0) {
             return None;
@@ -10311,10 +10308,14 @@ mod tests {
         assert_eq!(c.point_at(x, far_y).unwrap().price, bar.high, "a strong magnet always takes the nearest");
         c.set_magnet(Magnet::Off);
         assert_eq!(c.point_at(x, far_y), c.anchor_at(x, far_y));
-        // Ctrl held over no magnet: a weak one while it is.
-        c.set_ctrl(true);
-        assert_eq!(c.point_at(x, y_close + 3.0).unwrap().price, bar.close);
-        c.set_ctrl(false);
+        // Ctrl held: a strong one while it is, over none and over a weak one.
+        for chosen in [Magnet::Weak, Magnet::Off] {
+            c.set_magnet(chosen);
+            c.set_ctrl(true);
+            assert_eq!(c.point_at(x, far_y).unwrap().price, bar.high, "strong under Ctrl");
+            c.set_ctrl(false);
+            assert_ne!(c.point_at(x, far_y).unwrap().price, bar.high, "and let go with it");
+        }
         assert_ne!(c.point_at(x, y_close + 3.0).unwrap().price, bar.close);
 
         // The crosshair stands where the anchor would: its price tag reads the high, not the pointer's price.

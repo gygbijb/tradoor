@@ -17,6 +17,7 @@ const PATHS = {
   /** The drawing tools: a pencil over the line it drew, a path of straight legs. */
   tools: 'M14.5 3l3 3L9 14.5H6v-3zM13 4.5l3 3M3 21l4.5-3 4 2 4.5-3.5 5 2.5',
   magnet: 'M5 4h4v8a3 3 0 0 0 6 0V4h4v8a7 7 0 0 1-14 0zM5 8h4M15 8h4',
+  magnetStrong: 'M4 9h4.5v5a3.5 3.5 0 0 0 7 0V9H20v5a8 8 0 0 1-16 0zM7.2 1.5 5 4.2h2.6L5.4 7M18.6 1.5l-2.2 2.7H19L16.8 7',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
   eraser: 'M9 20h11M4 15l9-9 6 6-8 8H9z',
   eye: 'M2 12s3.5-7.5 10-7.5 10 7.5 10 7.5-3.5 7.5-10 7.5S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',

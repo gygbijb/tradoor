@@ -727,6 +727,9 @@ input.box:focus { border-color: var(--primary); outline: 0; }
 .replay-bar.top { top: 8px; bottom: auto; }
 .replay-bar .when { padding: 0 4px; color: var(--muted); }
 .hint.over-replay { bottom: 62px; }
+/* The magnet a drawing is under, beside what the tool asks for. */
+.hint .held { margin-left: 6px; }
+.hint .held svg { vertical-align: -2px; }
 .replay-bar .tb:disabled { opacity: 0.4; }
 @media (max-width: 760px), (max-height: 500px) and (pointer: coarse) { .replay-bar .label, .replay-bar .when { display: none; } }
 .chartwrap { display: flex; flex: 1; min-height: 0; min-width: 0; }

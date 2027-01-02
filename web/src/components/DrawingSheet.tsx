@@ -121,7 +121,7 @@ export function DrawingSheet(props: { target: () => ChartController | undefined;
             <span>{tl('Layers')}</span>
           </button>
           <button classList={{ on: magnet() !== 'off' }} onClick={cycleMagnet}>
-            <Icon name="magnet" size={18} />
+            <Icon name={magnet() === 'strong' ? 'magnetStrong' : 'magnet'} size={18} />
             <span>{tl(MAGNET_WORD[magnet()])}</span>
           </button>
           {viewButton(LOCK_MENU, 'Lock')}

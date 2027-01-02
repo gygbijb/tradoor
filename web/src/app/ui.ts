@@ -170,6 +170,10 @@ export const covered = (): boolean => journalOpen() || trainingOpen();
 const MAGNETS: readonly MagnetMode[] = ['off', 'weak', 'strong'];
 const storedMagnet = readPref('magnet');
 export const [magnet, setMagnetSignal] = createSignal<MagnetMode>(MAGNETS.includes(storedMagnet as MagnetMode) ? (storedMagnet as MagnetMode) : 'off');
+/** Ctrl (or Cmd) is down: every chart's magnet is strong while it is. */
+export const [ctrlHeld, setCtrlHeld] = createSignal(false);
+/** The magnet a drawing being made is under: the chosen one, or Ctrl's. */
+export const magnetNow = (): MagnetMode => (ctrlHeld() && armedTool() ? 'strong' : magnet());
 export function setMagnet(mode: MagnetMode): void {
   setMagnetSignal(mode);
   writePref('magnet', mode);

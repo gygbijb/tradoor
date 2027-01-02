@@ -13,7 +13,7 @@ import { createSignal, For, Show } from 'solid-js';
 import { pointerDrag } from '../lib/drag';
 import { useDismiss } from '../lib/dismiss';
 import { keyLabel, withKey } from '../lib/keys';
-import { armedTool, chartControllers, chartView, cycleMagnet, layersOpen, magnet, setArmedTool, setChartView, setLayersOpen, type ChartController, type ChartView, type MagnetMode } from '../app/ui';
+import { armedTool, chartControllers, chartView, cycleMagnet, layersOpen, magnet, magnetNow, setArmedTool, setChartView, setLayersOpen, type ChartController, type ChartView, type MagnetMode } from '../app/ui';
 import { Icon, type IconName } from '../lib/icons';
 import { targetChart } from '../workspace/store';
 import { ToolIcon, type ToolIconName } from '../lib/tool-icons';
@@ -190,7 +190,7 @@ export const showFavsOnChart = (on: boolean) => {
 };
 
 export const MAGNET_TIP: Record<MagnetMode, string> = {
-  off: 'Magnet off (Alt+G) — click for a weak magnet, or hold Ctrl while drawing for one',
+  off: 'Magnet off (Alt+G) — click for a weak magnet, or hold Ctrl while drawing for a strong one',
   weak: 'Weak magnet (Alt+G) — anchors near a bar take its open, high, low or close; elsewhere a whole tick. Click for strong',
   strong: 'Strong magnet (Alt+G) — anchors always take the nearest open, high, low or close. Click to turn it off',
 };
@@ -261,8 +261,8 @@ export function Rail(props: { target: () => ChartController | undefined }) {
         <Icon name="star" fill={favsOnChart()} />
       </button>
       <hr />
-      <button class="magnet" classList={{ on: magnet() !== 'off', strong: magnet() === 'strong' }} data-tip={withKey(tl(MAGNET_TIP[magnet()]), 'magnet')} onClick={cycleMagnet}>
-        <Icon name="magnet" />
+      <button class="magnet" classList={{ on: magnetNow() !== 'off', strong: magnetNow() === 'strong' }} data-tip={withKey(tl(MAGNET_TIP[magnet()]), 'magnet')} onClick={cycleMagnet}>
+        <Icon name={magnetNow() === 'strong' ? 'magnetStrong' : 'magnet'} />
       </button>
       <ViewButton rail={rail} menu={LOCK_MENU} />
       <ViewButton rail={rail} menu={HIDE_MENU} />
