@@ -17,11 +17,11 @@ import { coins, pct, price, usd } from './format';
 import { inFull, unread } from './price-text';
 import { exitPnl, roiText, roiTyped } from './liq';
 import { pricesOf } from './names';
-import { baseOf, isExit, LEFT, VENUE_INFO, type AccountRef, type OpenOrder, type Position } from './protocol';
+import { baseOf, feeOf, isExit, LEFT, type AccountRef, type OpenOrder, type Position } from './protocol';
 import { Slider } from './Slider';
 
-/** A closing order's fee, as a fraction of what it closes: Hyperliquid's base tier, taker or maker; Lighter's standard accounts pay none. */
-const feeOf = (a: AccountRef, maker = false) => VENUE_INFO[a.venue].fee[maker ? 'maker' : 'taker'];
+/** A closing order's fee, as a fraction of what it closes, taker or maker. */
+const rateOf = (a: AccountRef, maker = false) => feeOf(a)[maker ? 'maker' : 'taker'];
 
 /** A number typed, or 0. */
 const n = (s: string) => (Number.isFinite(Number(s)) ? Number(s) : 0);
@@ -156,7 +156,7 @@ export function TpslDialog(props: { a: AccountRef; p: Position; mark: number; li
   const partials = (tp: boolean) => props.orders.filter((o) => o.coin === p().coin && isExit(o) && !o.positionTpsl && o.size < size() * 0.999 && /take profit/i.test(o.kind) === tp);
   /** Where closing makes nothing: the entry moved by the taker fee paid in and again out. */
   const breakEven = () => {
-    const f = feeOf(props.a);
+    const f = rateOf(props.a);
     return p().size > 0 ? (p().entry * (1 + f)) / (1 - f) : (p().entry * (1 - f)) / (1 + f);
   };
   const drop = (o: OpenOrder) => void cancel(props.a.id, [{ coin: o.coin, oid: o.oid }]).then((no) => no && toast({ tone: 'warn', title: tlf('{0} not changed', p().coin), body: no }, 10_000));
@@ -197,7 +197,7 @@ export function TpslDialog(props: { a: AccountRef; p: Position; mark: number; li
     if (noPrice(s)) return tl('Not a price: write it as 44500.5');
     if (!(at > 0)) return s.was() && !part() ? tl('Taken off when you save') : s.tp ? tl('No take profit') : tl('No stop');
     if (wrong(s)) return tlf(s.tp ? "A {0}'s take profit goes {1} the price now ({2})" : "A {0}'s stop goes {1} the price now ({2})", tl(p().size > 0 ? 'long' : 'short'), tl(s.tp === p().size > 0 ? 'above' : 'below'), price(props.mark));
-    const e = exitPnl({ entry: p().entry, size: signed(), margin: margin(), price: at, fee: feeOf(props.a) });
+    const e = exitPnl({ entry: p().entry, size: signed(), margin: margin(), price: at, fee: rateOf(props.a) });
     // The numbers the sentence is for stand out: the price and the amount bold, the estimate bold in its colour.
     return (
       <>
@@ -291,7 +291,7 @@ export function TpslDialog(props: { a: AccountRef; p: Position; mark: number; li
             </p>
             <For each={partials(s.tp)}>
               {(o) => {
-                const e = () => exitPnl({ entry: p().entry, size: p().size > 0 ? o.size : -o.size, margin: (p().margin * o.size) / size(), price: o.trigger ?? 0, fee: feeOf(props.a) });
+                const e = () => exitPnl({ entry: p().entry, size: p().size > 0 ? o.size : -o.size, margin: (p().margin * o.size) / size(), price: o.trigger ?? 0, fee: rateOf(props.a) });
                 return (
                   <span class="om-dlg-part num">
                     {tl('Partial')} {Math.round((o.size / size()) * 100)}% · {coins(o.size, props.dec)} {baseOf(p().coin)} · {price(o.trigger)}{' '}
@@ -333,7 +333,7 @@ export function CloseDialog(props: { a: AccountRef; p: Position; mark: number; l
   const [busy, setBusy] = createSignal(false);
   const shown = () => Math.min(size(), n(qty()));
   const at = () => (limit() ? n(px()) : props.mark);
-  const e = () => exitPnl({ entry: p().entry, size: p().size > 0 ? shown() : -shown(), margin: size() > 0 ? (p().margin * shown()) / size() : 0, price: at(), fee: feeOf(props.a, limit()) });
+  const e = () => exitPnl({ entry: p().entry, size: p().size > 0 ? shown() : -shown(), margin: size() > 0 ? (p().margin * shown()) / size() : 0, price: at(), fee: rateOf(props.a, limit()) });
   const all = () => shown() >= size() - 10 ** -props.dec / 2;
   const go = async () => {
     setBusy(true);

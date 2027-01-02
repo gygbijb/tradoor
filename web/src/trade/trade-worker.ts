@@ -20,6 +20,7 @@ import { bitgetOauth, bybitOauth, connect, type Ways } from './connect';
 import { askHolder, untilAnswered, type Holder } from './holder';
 import * as keys from './keystore';
 import { LIGHTER, lighterGet, lighterSend, type Tx } from './lighter';
+import { given, keptOf, limitsOf, partnerOn, takeLeave, toAsk, type Leave } from './lighter-partner';
 import { loadLighterSigner } from './lighter-signer';
 import { spelt } from './price-text';
 import { isSpot, VENUE_INFO, type AccountRef, type Activity, type AlgoState, type FromWorker, type Network, type ProtectAsk, type ToWorker, type Venue } from './protocol';
@@ -296,9 +297,13 @@ async function hlImport(network: Network, owner: string, label: string, keyHex: 
 
 // ---- Lighter's API keys --------------------------------------------------------
 
-const lighterPending = new Map<string, Tx & { privateKey: string; publicKey: string }>();
+/** `leave`: for tradoor's fee, with what the key signed of it where the wallet is asked for it. */
+const lighterPending = new Map<string, Tx & { privateKey: string; publicKey: string; leave?: Leave; asks?: Tx }>();
 
-/** A new API key made here, and its registration signed by it: the owner's wallet signs the message next. */
+/** What the wallet signed, put in the transaction it is of. */
+const signedBy = ({ txType, txInfo }: Tx, l1Sig: string): Tx => ({ txType, txInfo: JSON.stringify({ ...JSON.parse(txInfo), L1Sig: l1Sig }) });
+
+/** A new API key made here, and its registration signed by it: the owner's wallet signs the message next, and one more where tradoor has a fee and no leave for it yet. Nothing is sent before both are signed. */
 async function lighterKey(network: Network, owner: string, accountIndex: number, apiKeyIndex: number) {
   const call = await lighterSigner();
   const k = call({ op: 'generate' });
@@ -307,17 +312,22 @@ async function lighterKey(network: Network, owner: string, accountIndex: number,
   const nonce = (await lighterGet(network, `/api/v1/nextNonce?account_index=${idx}&api_key_index=${apiKeyIndex}`)).nonce;
   const tx = call({ op: 'changePubKey', key: k.privateKey, chain: LIGHTER[network].chain, account: idx, apiKey: apiKeyIndex, nonce, pubKey: k.publicKey });
   if (tx.error) throw new Error(tx.error);
-  lighterPending.set(`${network}:${owner}:${idx}`, { privateKey: k.privateKey, publicKey: k.publicKey, txType: tx.txType, txInfo: tx.txInfo });
-  return { messageToSign: tx.messageToSign as string, accountIndex: idx };
+  const to = partnerOn(network);
+  const had = to && (await given(network, idx, to));
+  const leave = had ?? (to ? toAsk(to) : undefined);
+  // Under the number after the registration's.
+  const asks = leave && !had ? call({ op: 'approvePartner', key: k.privateKey, chain: LIGHTER[network].chain, account: idx, apiKey: apiKeyIndex, nonce: nonce + 1, partner: leave.account, fee: leave.fee, until: leave.until }) : undefined;
+  if (asks?.error) throw new Error(asks.error);
+  lighterPending.set(`${network}:${owner}:${idx}`, { privateKey: k.privateKey, publicKey: k.publicKey, txType: tx.txType, txInfo: tx.txInfo, leave, asks: asks && { txType: asks.txType, txInfo: asks.txInfo } });
+  return { messageToSign: tx.messageToSign as string, feeToSign: asks?.messageToSign as string | undefined, accountIndex: idx };
 }
 
 async function lighterRegister(m: Extract<ToWorker, { t: 'lighterRegister' }>): Promise<string | null> {
   const slot = `${m.network}:${m.owner}:${m.accountIndex}`;
   const p = lighterPending.get(slot);
   if (!p) return 'The API key was not kept: start again';
-  const info = JSON.parse(p.txInfo);
-  info.L1Sig = m.l1Sig;
-  const sent = await lighterSend(m.network, [{ txType: p.txType, txInfo: JSON.stringify(info) }]);
+  if (p.asks && !m.feeSig) return "tradoor's fee was not signed for: start again";
+  const sent = await lighterSend(m.network, [signedBy(p, m.l1Sig)]);
   if (sent.error) return sent.error;
   // Accepted is not yet done: wait until the exchange lists the key.
   const want = p.publicKey.replace(/^0x/, '').toLowerCase();
@@ -328,10 +338,18 @@ async function lighterRegister(m: Extract<ToWorker, { t: 'lighterRegister' }>): 
     if (Date.now() > until) return 'Lighter took the key but has not listed it yet: try connecting again in a minute';
     await new Promise((r) => setTimeout(r, 1000));
   }
-  const secret = fromHex(p.privateKey);
   lighterPending.delete(slot);
+  let fees: Pick<AccountRef, 'partner' | 'fee'> = {};
+  if (p.leave) {
+    const { error, authToken: auth } = (await lighterSigner())({ op: 'auth', key: p.privateKey, chain: LIGHTER[m.network].chain, account: m.accountIndex, apiKey: m.apiKeyIndex, deadline: Math.floor(Date.now() / 1000) + 600 });
+    if (error) return error;
+    const got = await takeLeave({ network: m.network, account: m.accountIndex, auth, leave: p.leave, signed: p.asks && signedBy(p.asks, m.feeSig!) });
+    if (typeof got === 'string') return got;
+    fees = got;
+  }
+  const secret = fromHex(p.privateKey);
   try {
-    return await keep({ venue: 'lighter', network: m.network, owner: m.owner, label: m.label, mode: 'trade', agent: p.publicKey, accountIndex: m.accountIndex, apiKeyIndex: m.apiKeyIndex, validUntil: 0 }, secret);
+    return await keep({ venue: 'lighter', network: m.network, owner: m.owner, label: m.label, mode: 'trade', agent: p.publicKey, accountIndex: m.accountIndex, apiKeyIndex: m.apiKeyIndex, validUntil: 0, ...fees }, secret);
   } finally {
     secret.fill(0);
   }
@@ -344,14 +362,19 @@ async function lighterImport(network: Network, owner: string, label: string, key
   const hex = keyHex.trim().startsWith('0x') ? keyHex.trim() : `0x${keyHex.trim()}`;
   const r = call({ op: 'auth', key: hex, chain: LIGHTER[network].chain, account: idx, apiKey: apiKeyIndex, deadline: Math.floor(Date.now() / 1000) + 600 });
   if (r.error) return `That is not a Lighter API key: ${r.error}`;
+  let fees: Pick<AccountRef, 'partner' | 'fee'> = {};
   try {
-    await lighterGet(network, `/api/v1/accountLimits?account_index=${idx}`, r.authToken);
+    const limits = await limitsOf(network, idx, r.authToken);
+    // No wallet is here to ask: tradoor's fee goes on only where its owner gave leave for it before.
+    const to = partnerOn(network);
+    const leave = to && !limits.standard ? await given(network, idx, to) : null;
+    if (leave) fees = keptOf(leave, limits);
   } catch {
     return `That key is not registered at index ${apiKeyIndex} of account ${idx}`;
   }
   const secret = fromHex(hex);
   try {
-    return await keep({ venue: 'lighter', network, owner, label, mode: 'trade', agent: null, accountIndex: idx, apiKeyIndex, validUntil: 0 }, secret);
+    return await keep({ venue: 'lighter', network, owner, label, mode: 'trade', agent: null, accountIndex: idx, apiKeyIndex, validUntil: 0, ...fees }, secret);
   } finally {
     secret.fill(0);
   }

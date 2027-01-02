@@ -281,7 +281,7 @@ export async function connectHyperliquid(network: Network, days: number, label: 
   }
 }
 
-/** A Lighter API key made in this browser and registered with one signature of the owner's wallet. */
+/** A Lighter API key made in this browser and registered with a signature of the owner's wallet, and a second one for tradoor's fee where there is one: declined, nothing was sent. */
 export async function connectLighter(network: Network, label: string, apiKeyIndex: number, accountIndex = 0, walletId?: string): Promise<string | null> {
   const no = notOpen('lighter', network);
   if (no) return no;
@@ -289,10 +289,11 @@ export async function connectLighter(network: Network, label: string, apiKeyInde
   if (!w) return 'No browser wallet found: install MetaMask or Rabby, or paste an API key';
   try {
     const { owner } = await walletAccount(w.provider);
-    const made = await ask<{ messageToSign: string; accountIndex: number }>((id) => ({ t: 'lighterKey', id, network, owner, accountIndex, apiKeyIndex }));
+    const made = await ask<{ messageToSign: string; feeToSign?: string; accountIndex: number }>((id) => ({ t: 'lighterKey', id, network, owner, accountIndex, apiKeyIndex }));
     if (made.error || !made.data) return made.error ?? 'No key was made';
     const l1Sig = await personalSign(w.provider, owner, made.data.messageToSign);
-    return await err(ask((id) => ({ t: 'lighterRegister', id, network, owner, label, accountIndex: made.data!.accountIndex, apiKeyIndex, l1Sig })));
+    const feeSig = made.data.feeToSign && (await personalSign(w.provider, owner, made.data.feeToSign));
+    return await err(ask((id) => ({ t: 'lighterRegister', id, network, owner, label, accountIndex: made.data!.accountIndex, apiKeyIndex, l1Sig, feeSig })));
   } catch (e) {
     return walletError(e);
   }

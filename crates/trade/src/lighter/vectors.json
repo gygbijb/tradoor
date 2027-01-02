@@ -698,6 +698,53 @@
     "txType": 20
    },
    "req": "{\"account\":12,\"apiKey\":3,\"chain\":300,\"fraction\":500,\"key\":\"0x4c2d7d1ab23c4220d7ef12a467006edb08ae9b9768f77c70592fb10a910ffd38fa3eab4a164b0b2d\",\"marginMode\":1,\"market\":1,\"nonce\":25,\"op\":\"leverage\"}"
+  },
+  {
+   "k": "a0a34400cc372d9511d3b9ad1c1bbf0e2f7ff3d5d7f8b0a94d0c8e66f9a7c1b2e4f5061728394a1b",
+   "out": {
+    "messageToSign": "Approve Integrator\n\nnonce: 0x0000000000000001\naccount index: 0x000000000000000c\napi key index: 0x0000000000000080\nintegrator account index: 0x00000000000b0379\nmax perps taker fee: 0x0000000000000064\nmax perps maker fee: 0x0000000000000064\nmax spot taker fee: 0x0000000000000064\nmax spot maker fee: 0x0000000000000064\napproval expiry: 0x000001e476f7d040\nchainId: 0x0000000000000130\nOnly sign this message for a trusted client!",
+    "txHash": "bb9c9bcdf391ff1073aa356ff952a90ab1e54d110f749f24e327c76703a27dc07fe8cd4011710d4b",
+    "txInfo": "{\"AccountIndex\":12,\"ApiKeyIndex\":128,\"IntegratorAccountIndex\":721785,\"MaxPerpsTakerFee\":100,\"MaxPerpsMakerFee\":100,\"MaxSpotTakerFee\":100,\"MaxSpotMakerFee\":100,\"ApprovalExpiry\":2080760123456,\"ExpiredAt\":1765400722456,\"Nonce\":1,\"Sig\":\"K5Ci4i0eEgcYXcYNrS4qlIpM/ld2p03RDSpCWaD4EThREbx5ysLYEaBhuFb6TxgEXWH0owkKgBgEjqUsZMADD6ix7BSJgVTClLRFaQT/t2s=\",\"L1Sig\":\"\",\"L2TxAttributes\":null}",
+    "txType": 45
+   },
+   "req": "{\"account\":12,\"apiKey\":128,\"chain\":304,\"fee\":100,\"key\":\"0x4c2d7d1ab23c4220d7ef12a467006edb08ae9b9768f77c70592fb10a910ffd38fa3eab4a164b0b2d\",\"nonce\":1,\"op\":\"approvePartner\",\"partner\":721785,\"until\":2080760123456}"
+  },
+  {
+   "k": "6a0e48aa8d2eeccb0f1e2d3c4b5a69788796a5b4c3d2e1f00112233445566778899aabbccddeef1a",
+   "out": {
+    "messageToSign": "Approve Integrator\n\nnonce: 0x000000000000004d\naccount index: 0x0000fffffffffffe\napi key index: 0x00000000000000fe\nintegrator account index: 0x0000fffffffffffe\nmax perps taker fee: 0x0000000000000001\nmax perps maker fee: 0x0000000000000001\nmax spot taker fee: 0x0000000000000001\nmax spot maker fee: 0x0000000000000001\napproval expiry: 0x0000ffffffffffff\nchainId: 0x000000000000012c\nOnly sign this message for a trusted client!",
+    "txHash": "ac238d494b62de0ed1c988aa0eaba6e8ec3c84e3ba82fdb61b96eadcd3360f23ce0a3f8f2b79392c",
+    "txInfo": "{\"AccountIndex\":281474976710654,\"ApiKeyIndex\":254,\"IntegratorAccountIndex\":281474976710654,\"MaxPerpsTakerFee\":1,\"MaxPerpsMakerFee\":1,\"MaxSpotTakerFee\":1,\"MaxSpotMakerFee\":1,\"ApprovalExpiry\":281474976710655,\"ExpiredAt\":1765400722456,\"Nonce\":77,\"Sig\":\"I1pGaIG3fzOXY6E5ilCEGHEKop4mlT1orQ0iZkApeV+cLdY4Y2WgcdzsIBAfbUeMqxam+5sOJZQrtIoUNC+L1ef5XdzSfTzoJOhEIAoyqko=\",\"L1Sig\":\"\",\"L2TxAttributes\":null}",
+    "txType": 45
+   },
+   "req": "{\"account\":281474976710654,\"apiKey\":254,\"chain\":300,\"fee\":1,\"key\":\"0x4c2d7d1ab23c4220d7ef12a467006edb08ae9b9768f77c70592fb10a910ffd38fa3eab4a164b0b2d\",\"nonce\":77,\"op\":\"approvePartner\",\"partner\":281474976710654,\"until\":281474976710655}"
+  },
+  {
+   "k": "a7e23d13895a187c00112233445566778899aabbccddeeff102132435465768798a9bacbdcedfe0f",
+   "out": {
+    "txHash": "1a1f96163b98ff094af6b67cf06920804712f24c3e9a2dd76fc29823d6157891bdad812e6d80017e",
+    "txInfo": "{\"AccountIndex\":12,\"ApiKeyIndex\":128,\"MarketIndex\":1,\"ClientOrderIndex\":123456789,\"BaseAmount\":1000,\"Price\":3012345,\"IsAsk\":0,\"Type\":0,\"TimeInForce\":1,\"ReduceOnly\":0,\"TriggerPrice\":0,\"OrderExpiry\":1767819323456,\"ExpiredAt\":1765400722456,\"Nonce\":17,\"Sig\":\"arrpNZOeBzxbduewmoU0HCNI5AjTfyyBRyWd0W9plnIhFwaoWVWISfbqpQcUqU6M0JKB7Vi2z9rFENZIRk2bTVIl9GkB7HS3aTvrtIKYdQE=\",\"L2TxAttributes\":{\"1\":721785,\"2\":100,\"3\":100}}",
+    "txType": 14
+   },
+   "req": "{\"account\":12,\"apiKey\":128,\"chain\":304,\"fee\":100,\"key\":\"0x4c2d7d1ab23c4220d7ef12a467006edb08ae9b9768f77c70592fb10a910ffd38fa3eab4a164b0b2d\",\"nonce\":17,\"op\":\"order\",\"order\":{\"ask\":0,\"base\":1000,\"clientOrder\":123456789,\"expiry\":-1,\"market\":1,\"price\":3012345,\"reduce\":0,\"tif\":1,\"trigger\":0,\"type\":0},\"partner\":721785}"
+  },
+  {
+   "k": "83a6ffd065a784810123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+   "out": {
+    "txHash": "fb90061004a5bb824230bad494ef391e1716a237c8b0235d2cea9be1726b2a18ba6e7dfb37e72aa4",
+    "txInfo": "{\"AccountIndex\":12,\"ApiKeyIndex\":128,\"GroupingType\":3,\"Orders\":[{\"MarketIndex\":1,\"ClientOrderIndex\":11,\"BaseAmount\":1000,\"Price\":3000000,\"IsAsk\":0,\"Type\":0,\"TimeInForce\":1,\"ReduceOnly\":0,\"TriggerPrice\":0,\"OrderExpiry\":1767819323456},{\"MarketIndex\":1,\"ClientOrderIndex\":12,\"BaseAmount\":0,\"Price\":2800000,\"IsAsk\":1,\"Type\":2,\"TimeInForce\":0,\"ReduceOnly\":1,\"TriggerPrice\":2900000,\"OrderExpiry\":1767819323456},{\"MarketIndex\":1,\"ClientOrderIndex\":13,\"BaseAmount\":0,\"Price\":3100000,\"IsAsk\":1,\"Type\":4,\"TimeInForce\":0,\"ReduceOnly\":1,\"TriggerPrice\":3200000,\"OrderExpiry\":1767819323456}],\"ExpiredAt\":1765400722456,\"Nonce\":18,\"Sig\":\"99HDhE/a/dF4ZtVUYpyronxRmB020GgaQG9a4VU6+OmG585XCTahTSW+t9zx+i/FMvGdg0KPTtQZLn/W/DJDPfRfWlfHnE0wqGXUtkSMoV0=\",\"L2TxAttributes\":{\"1\":721785,\"2\":100,\"3\":100}}",
+    "txType": 28
+   },
+   "req": "{\"account\":12,\"apiKey\":128,\"chain\":304,\"fee\":100,\"grouping\":3,\"key\":\"0x4c2d7d1ab23c4220d7ef12a467006edb08ae9b9768f77c70592fb10a910ffd38fa3eab4a164b0b2d\",\"nonce\":18,\"op\":\"grouped\",\"orders\":[{\"ask\":0,\"base\":1000,\"clientOrder\":11,\"expiry\":-1,\"market\":1,\"price\":3000000,\"reduce\":0,\"tif\":1,\"trigger\":0,\"type\":0},{\"ask\":1,\"base\":0,\"clientOrder\":12,\"expiry\":-1,\"market\":1,\"price\":2800000,\"reduce\":1,\"tif\":0,\"trigger\":2900000,\"type\":2},{\"ask\":1,\"base\":0,\"clientOrder\":13,\"expiry\":-1,\"market\":1,\"price\":3100000,\"reduce\":1,\"tif\":0,\"trigger\":3200000,\"type\":4}],\"partner\":721785}"
+  },
+  {
+   "k": "5d2b5b097109afaa0fedcba9876543210fedcba9876543210fedcba9876543210fedcba987654321",
+   "out": {
+    "txHash": "6abc6a210fde7e5a844e6e65d1e2dc38a1f88f1ebebd2125145465ff68c550f6ee07a38a35a75c44",
+    "txInfo": "{\"AccountIndex\":12,\"ApiKeyIndex\":128,\"MarketIndex\":1,\"Index\":844424930131969,\"BaseAmount\":2000,\"Price\":3100000,\"TriggerPrice\":0,\"ExpiredAt\":1765400722456,\"Nonce\":24,\"Sig\":\"jAMSXiO/hWL7xLL7SXiUOaUJP0r4Uat046ZhOwcnq9SOeixGIei8T9PegAdc4s6p9l/UjWQ8z0yecH2kueI65LzQqnkJ3YAvIGJ5TBzcCiY=\",\"L2TxAttributes\":{\"1\":721785,\"2\":1,\"3\":1}}",
+    "txType": 17
+   },
+   "req": "{\"account\":12,\"apiKey\":128,\"base\":2000,\"chain\":304,\"fee\":1,\"index\":844424930131969,\"key\":\"0x4c2d7d1ab23c4220d7ef12a467006edb08ae9b9768f77c70592fb10a910ffd38fa3eab4a164b0b2d\",\"market\":1,\"nonce\":24,\"op\":\"modify\",\"partner\":721785,\"price\":3100000,\"trigger\":0}"
   }
  ]
 }

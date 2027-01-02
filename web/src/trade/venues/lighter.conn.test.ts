@@ -6,7 +6,9 @@
 import './alone.ts';
 import { assertAlmostEquals, assertEquals, assertMatch } from 'jsr:@std/assert@1';
 import { DEFAULT_GUARDS } from '../protocol.ts';
-import { guard, lt, order, trade } from './lighter.harness.ts';
+import { LIGHTER_TAG } from '../counted.ts';
+import { PARTNER } from '../partner.ts';
+import { guard, lt, order, REF, trade } from './lighter.harness.ts';
 
 const test = (name: string, fn: () => Promise<void> | void) => Deno.test({ name, fn, sanitizeOps: false, sanitizeResources: false });
 
@@ -41,6 +43,25 @@ test("a premium account's fee is counted, the taker's or the maker's; a standard
   assertAlmostEquals(fee({ taker_fee: 280, maker_fee: 40 }), 0.126);
   assertAlmostEquals(fee({ taker_fee: 280, maker_fee: 40, is_maker_ask: false }), 0.018);
   assertEquals(fee({}), 0);
+  // With the fee of the app it was made through: this side's, not the other's.
+  assertAlmostEquals(fee({ taker_fee: 100, maker_fee: 40, integrator_taker_fee: 100, integrator_maker_fee: 900 }), 0.09);
+  assertAlmostEquals(fee({ taker_fee: 100, maker_fee: 40, integrator_taker_fee: 900, integrator_maker_fee: 100, is_maker_ask: false }), 0.063);
+});
+
+test("an order tradoor placed keeps its fee as it is moved, one from elsewhere is given none", async () => {
+  const was = PARTNER.lighter.account;
+  Object.assign(PARTNER.lighter, { account: 900 });
+  Object.assign(REF, { partner: { account: 900, fee: 100, until: Date.now() + 60_000 } });
+  try {
+    const { c, sent, orders, state } = lt();
+    const mine = String(LIGHTER_TAG * 2 ** 40 + 12_345);
+    orders([order('5', { client_order_index: Number(mine), client_order_id: mine }), order('6', { client_order_index: 77, client_order_id: '77' }), order('7')]);
+    for (const o of state().orders.slice().sort((a, b) => a.oid - b.oid)) assertEquals(await c.move(o, 44_010), null);
+    assertEquals(sent.map((r) => [r.index, r.partner, r.fee]), [['5', 900, 100], ['6', undefined, undefined], ['7', undefined, undefined]]);
+  } finally {
+    Object.assign(PARTNER.lighter, { account: was });
+    delete (REF as { partner?: object }).partner;
+  }
 });
 
 test('what a close made is worked out where the stream leaves it out, and taken as it is where it does not', () => {

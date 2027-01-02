@@ -81,6 +81,10 @@ pub fn refused(code: f64, said: &str) -> String {
         21706.0 => "It is under the smallest order Lighter takes there",
         21719.0 | 21720.0 => "Lighter takes no more TP / SL and stops there: cancel one first",
         21132.0 | 21133.0 => "Lighter changes this only with no position and no order open there",
+        // tradoor's fee, which the owner's wallet let it take as the account was connected.
+        21149.0 | 21150.0 => "This account no longer allows tradoor's fee: remove it and connect it again",
+        21520.0 => "Lighter takes tradoor's fee on a Plus or Advanced account only, and this one is Standard again: remove it and connect it again",
+        62012.0 => "Lighter keeps this account to another app's orders: change its account type on Lighter first",
         _ => return own,
     };
     with(plain)
@@ -170,6 +174,8 @@ mod tests {
         assert!(gone(&refused(21709.0, "order is inactive")) && gone(&refused(21700.0, "invalid order index")));
         assert!(not_now(&refused(23000.0, "Too Many Requests!")) && !unanswered(&refused(23000.0, "Too Many Requests!")));
         assert_eq!(refused(0.0, ""), "refused (0)");
+        assert!(refused(21149.0, "integrator not approved by this account or approval expired").starts_with("This account no longer allows tradoor's fee"));
+        assert!(refused(62012.0, "account tier requires orders to carry its integrator").contains("another app's orders"));
         assert_eq!(fault(r#"{"m":1,"ae":""}"#), None);
         assert!(fault(r#"{"ae":"{\"code\":21739,\"message\":\"not enough margin to create the order\"}"}"#).unwrap().starts_with("There is not enough margin"));
         assert!(gone(&fault(r#"{"ae":"order is inactive"}"#).unwrap()));

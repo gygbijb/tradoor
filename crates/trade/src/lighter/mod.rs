@@ -11,7 +11,9 @@
 //! Poseidon2 over Goldilocks into GF(p^5) and signed with Schnorr. It signs a new
 //! API key's registration (ChangePubKey, which the owner's wallet signs too), an
 //! auth token for reading the account, orders, grouped orders (an entry with its
-//! take profit and stop), cancels, changes and leverage. It has no way to sign a
+//! take profit and stop), cancels, changes and leverage; and the owner's leave for
+//! a partner's fee on its trades (ApproveIntegrator, which the wallet signs too),
+//! with that fee on an order, never one above `MOST_FEE`. It has no way to sign a
 //! transfer or a withdrawal: those are simply not here.
 //!
 //! One call, JSON in and JSON out, as the Go signer had: `{op, ...fields}` in,
@@ -37,10 +39,19 @@ const TX_CANCEL_ALL: u8 = 16;
 const TX_MODIFY_ORDER: u8 = 17;
 const TX_UPDATE_LEVERAGE: u8 = 20;
 const TX_GROUPED: u8 = 28;
+const TX_APPROVE_INTEGRATOR: u8 = 45;
+/// The attributes an order names a partner by, and its fee where the order takes and where it rests.
+const ATTR_PARTNER: u8 = 1;
+const ATTR_TAKER_FEE: u8 = 2;
+const ATTR_MAKER_FEE: u8 = 3;
 /// The attribute a cancel-all names its one market with.
-const ATTR_CANCEL_ALL_MARKET: u64 = 5;
+const ATTR_CANCEL_ALL_MARKET: u8 = 5;
 /// No market: the attribute's value that leaves it out of the hash.
 const NIL_MARKET: i64 = 255;
+/// The most a partner's fee may be, in millionths of a trade's worth: 0.01%. More is signed on no order, and asked of no wallet.
+const MOST_FEE: i64 = 100;
+/// An account's number has 48 bits.
+const MOST_ACCOUNT: i64 = (1 << 48) - 2;
 
 /// Signs a request. `now_ms` is the time (a transaction expires ten minutes
 /// on, less a second; an order without an expiry gets 28 days, an auth token 7
@@ -170,14 +181,47 @@ fn write_order(w: &mut Writer, o: &[i64; 10]) {
     }
 }
 
-/// A transaction signed: its type, its JSON, its hash in hex.
-fn transaction(c: &Common, ty: u8, own: &[u64], body: impl FnOnce(&mut Writer), attribute: Option<i64>, sk: &Scalar, k: &Scalar) -> (u8, String, String, Fp5) {
+/// The partner's fee an order carries, the same where it takes and where it rests; none where it names no partner.
+fn fee(r: &Json) -> Result<Vec<(u8, i64)>, String> {
+    match (int(r, "partner", 0, MOST_ACCOUNT)?, int(r, "fee", 0, MOST_FEE)?) {
+        (0, 0) => Ok(Vec::new()),
+        (0, _) | (_, 0) => Err("a partner and its fee go together".into()),
+        (partner, fee) => Ok(vec![(ATTR_PARTNER, partner), (ATTR_TAKER_FEE, fee), (ATTR_MAKER_FEE, fee)]),
+    }
+}
+
+/// What the owner's wallet signs beside a transaction (personal_sign): a line for each number, as sixteen hex digits.
+fn message(head: &str, key: &str, c: &Common, names: &[&str], values: &[i64]) -> String {
+    let mut m = String::new();
+    m.push_str(head);
+    m.push_str(key);
+    let mut lines = |names: &[&str], values: &[i64]| {
+        for (name, v) in names.iter().zip(values) {
+            m.push('\n');
+            m.push_str(name);
+            m.push_str(": 0x");
+            m.push_str(&hex(&v.to_be_bytes()));
+        }
+    };
+    lines(&["nonce", "account index", "api key index"], &[c.nonce, c.account, c.api_key]);
+    lines(names, values);
+    m.push_str("\nOnly sign this message for a trusted client!");
+    m
+}
+
+/// A transaction signed: its type, its JSON, its hash in hex. `attributes`, each a kind and its value, by kind.
+fn transaction(c: &Common, ty: u8, own: &[u64], body: &dyn Fn(&mut Writer), attributes: &[(u8, i64)], sk: &Scalar, k: &Scalar) -> (u8, String, String, Fp5) {
     let mut elems = vec![c.chain as u64, ty as u64, c.nonce as u64, c.expired_at as u64, c.account as u64, c.api_key as u64];
     elems.extend_from_slice(own);
     let mut hash = hash_to_fp5(&elems);
-    if let Some(m) = attribute.filter(|m| *m != NIL_MARKET) {
-        // Attributes sorted by type and padded to four (type, value) pairs, hashed, then hashed with the transaction's.
-        let attrs = hash_to_fp5(&[ATTR_CANCEL_ALL_MARKET, m as u64, 0, 0, 0, 0, 0, 0]);
+    // Attributes sorted by type and padded to four (type, value) pairs, hashed, then hashed with the transaction's.
+    let mut pairs = [0u64; 8];
+    let said = attributes.iter().filter(|a| **a != (ATTR_CANCEL_ALL_MARKET, NIL_MARKET));
+    for (to, (kind, v)) in pairs.chunks_exact_mut(2).zip(said) {
+        (to[0], to[1]) = (*kind as u64, *v as u64);
+    }
+    if pairs[0] != 0 {
+        let attrs = hash_to_fp5(&pairs);
         let mut both = [0u64; 10];
         both[..5].copy_from_slice(&hash);
         both[5..].copy_from_slice(&attrs);
@@ -191,13 +235,17 @@ fn transaction(c: &Common, ty: u8, own: &[u64], body: impl FnOnce(&mut Writer), 
     w.num("ExpiredAt", c.expired_at);
     w.num("Nonce", c.nonce);
     w.str("Sig", &base64(&sig));
-    match attribute {
-        None => w.raw("L2TxAttributes", "null"),
-        Some(m) => {
-            let mut a = Writer::new();
-            a.num("5", m);
-            w.raw("L2TxAttributes", &a.finish());
+    if ty == TX_APPROVE_INTEGRATOR {
+        w.str("L1Sig", "");
+    }
+    if attributes.is_empty() {
+        w.raw("L2TxAttributes", "null");
+    } else {
+        let mut a = Writer::new();
+        for (kind, v) in attributes {
+            a.num(["", "1", "2", "3", "4", "5"][*kind as usize], *v);
         }
+        w.raw("L2TxAttributes", &a.finish());
     }
     (ty, w.finish(), hex(&to_bytes5(&hash)), hash)
 }
@@ -250,24 +298,31 @@ fn handle(r: &Json, now_ms: i64, k: &Scalar) -> Result<Reply, String> {
             let b = s.strip_prefix(b"0x").and_then(unhex).ok_or("the public key is not 0x and hex")?;
             let pk: [u8; 40] = b.as_slice().try_into().map_err(|_| format!("a public key is 40 bytes, not {}", b.len()))?;
             let e = from_bytes5(&pk);
-            let tx = transaction(&c, TX_CHANGE_PUB_KEY, &e, |w| {
+            let tx = transaction(&c, TX_CHANGE_PUB_KEY, &e, &|w| {
                 w.str("PubKey", &base64(&pk));
                 w.str("L1Sig", "");
-            }, None, &sk, k);
-            // What the owner's wallet signs, beside it (personal_sign): numbers as sixteen hex digits.
-            let h16 = |v: u64| format!("0x{:016x}", v);
-            let message = format!(
-                "Register Lighter Account\n\npubkey: 0x{}\nnonce: {}\naccount index: {}\napi key index: {}\nOnly sign this message for a trusted client!",
-                hex(&pk),
-                h16(c.nonce as u64),
-                h16(c.account as u64),
-                h16(c.api_key as u64)
-            );
-            (tx, Some(message))
+            }, &[], &sk, k);
+            (tx, Some(message("Register Lighter Account\n\npubkey: 0x", &hex(&pk), &c, &[], &[])))
+        }
+        // The owner's leave for a partner to take up to `fee` of each trade made through it, `until` a time in ms.
+        "approvePartner" => {
+            let (partner, most, until) = (int(r, "partner", 0, MOST_ACCOUNT)?, int(r, "fee", 0, MOST_FEE)?, int(r, "until", 0, (1 << 48) - 1)?);
+            if partner == 0 || most == 0 || until <= now_ms {
+                return Err("leave for a partner names it, its fee and a time to come".into());
+            }
+            // As they are hashed; the chain, last, is in the message alone.
+            let f = [partner, most, most, most, most, until, c.chain];
+            let tx = transaction(&c, TX_APPROVE_INTEGRATOR, &f.map(|v| v as u64)[..6], &|w| {
+                for (n, v) in ["IntegratorAccountIndex", "MaxPerpsTakerFee", "MaxPerpsMakerFee", "MaxSpotTakerFee", "MaxSpotMakerFee", "ApprovalExpiry"].iter().zip(f) {
+                    w.num(n, v);
+                }
+            }, &[], &sk, k);
+            let lines = ["integrator account index", "max perps taker fee", "max perps maker fee", "max spot taker fee", "max spot maker fee", "approval expiry", "chainId"];
+            (tx, Some(message("Approve Integrator\n", "", &c, &lines, &f)))
         }
         "order" => {
             let o = order(r.get("order"), now_ms)?;
-            (transaction(&c, TX_CREATE_ORDER, &o.map(|v| v as u64), |w| write_order(w, &o), None, &sk, k), None)
+            (transaction(&c, TX_CREATE_ORDER, &o.map(|v| v as u64), &|w| write_order(w, &o), &fee(r)?, &sk, k), None)
         }
         "grouped" => {
             let list = match r.get("orders") {
@@ -284,43 +339,44 @@ fn handle(r: &Json, now_ms: i64, k: &Scalar) -> Result<Reply, String> {
                 agg = two_to_one(&agg, &hash_four(&o.map(|v| v as u64)));
             }
             let own = [grouping as u64, agg[0], agg[1], agg[2], agg[3]];
-            let tx = transaction(&c, TX_GROUPED, &own, |w| {
+            let tx = transaction(&c, TX_GROUPED, &own, &|w| {
                 w.num("GroupingType", grouping);
                 w.array("Orders", list.iter(), |w, o| write_order(w, o));
-            }, None, &sk, k);
+            }, &fee(r)?, &sk, k);
             (tx, None)
         }
         "cancel" => {
             let (m, i) = (int(r, "market", i64::MIN, i64::MAX)?, int(r, "index", i64::MIN, i64::MAX)?);
-            (transaction(&c, TX_CANCEL_ORDER, &[m as u64, i as u64], |w| {
+            (transaction(&c, TX_CANCEL_ORDER, &[m as u64, i as u64], &|w| {
                 w.num("MarketIndex", m);
                 w.num("Index", i);
-            }, None, &sk, k), None)
+            }, &[], &sk, k), None)
         }
         "cancelAll" => {
             let tif = int(r, "cancelTif", 0, U8)?;
             let time = int(r, "cancelTime", i64::MIN, i64::MAX)?;
             let market = int(r, "cancelMarket", i64::MIN, i64::MAX)?;
-            (transaction(&c, TX_CANCEL_ALL, &[tif as u64, time as u64], |w| {
+            let one: &[(u8, i64)] = if market >= 0 { &[(ATTR_CANCEL_ALL_MARKET, market)] } else { &[] };
+            (transaction(&c, TX_CANCEL_ALL, &[tif as u64, time as u64], &|w| {
                 w.num("TimeInForce", tif);
                 w.num("Time", time);
-            }, (market >= 0).then_some(market), &sk, k), None)
+            }, one, &sk, k), None)
         }
         "modify" => {
             let f = [int(r, "market", i64::MIN, i64::MAX)?, int(r, "index", i64::MIN, i64::MAX)?, int(r, "base", i64::MIN, i64::MAX)?, int(r, "price", 0, U32)?, int(r, "trigger", 0, U32)?];
-            (transaction(&c, TX_MODIFY_ORDER, &f.map(|v| v as u64), |w| {
+            (transaction(&c, TX_MODIFY_ORDER, &f.map(|v| v as u64), &|w| {
                 for (n, v) in ["MarketIndex", "Index", "BaseAmount", "Price", "TriggerPrice"].iter().zip(f) {
                     w.num(n, v);
                 }
-            }, None, &sk, k), None)
+            }, &fee(r)?, &sk, k), None)
         }
         "leverage" => {
             let f = [int(r, "market", i64::MIN, i64::MAX)?, int(r, "fraction", 0, U16)?, int(r, "marginMode", 0, U8)?];
-            (transaction(&c, TX_UPDATE_LEVERAGE, &f.map(|v| v as u64), |w| {
+            (transaction(&c, TX_UPDATE_LEVERAGE, &f.map(|v| v as u64), &|w| {
                 w.num("MarketIndex", f[0]);
                 w.num("InitialMarginFraction", f[1]);
                 w.num("MarginMode", f[2]);
-            }, None, &sk, k), None)
+            }, &[], &sk, k), None)
         }
         _ => {
             sk.fill(0);

@@ -8,7 +8,7 @@ import { type AccountState, ADDABLE, addable, futuresMoney, OPEN_VENUES, spotOn,
 Deno.test('an exchange being tried out is offered to tradoor’s own admin alone', () => {
   const [member, selfRun, admin] = [addable(false, false), addable(true, false), addable(true, true)];
   assertEquals(member, ['bybit', 'gate', 'bitget']);
-  assertEquals(selfRun, ['bybit', 'gate', 'bitget', 'hyperliquid', 'lighter']);
+  assertEquals(selfRun, ['bybit', 'gate', 'bitget', 'lighter', 'hyperliquid']);
   assertEquals(admin, ADDABLE);
   assert(TRIED_VENUES.every((v) => admin.includes(v) && !member.includes(v) && !selfRun.includes(v) && !OPEN_VENUES.includes(v)));
 });

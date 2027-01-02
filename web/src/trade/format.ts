@@ -32,4 +32,7 @@ export const price = (v: number | null | undefined): string => (v === null || v 
 
 export const pct = (v: number, signed = true): string => hidden() ? HIDDEN : `${v < 0 ? '−' : signed && v > 0 ? '+' : ''}${Math.abs(v * 100).toFixed(2)}%`;
 
+/** A fee's rate, all its figures: 0.014%. */
+export const rate = (v: number): string => `${Number((v * 100).toFixed(4))}%`;
+
 export const short = (address: string): string => `${address.slice(0, 6)}…${address.slice(-4)}`;

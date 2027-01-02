@@ -12,22 +12,22 @@ import { exits, move, trade } from './client';
 import { tl, tlf } from '../lib/i18n';
 import { calledOff } from './called-off';
 import { six } from './price-text';
-import { VENUE_INFO } from './protocol';
+import { feeOf } from './protocol';
 
 type Style = Record<string, string | number | boolean>;
 type Ghost = { side: 'tp' | 'sl'; y: number; from: number; text: string } | null;
 
-/** The taker fee a closing order pays, as a fraction of its worth: Hyperliquid's base tier; Lighter's standard accounts pay none. */
-const feeOf = (account: unknown): number => {
-  const v = trade.accounts().find((a) => a.id === String(account))?.venue;
-  return v ? VENUE_INFO[v].fee.taker : 0;
+/** The taker fee a closing order pays, as a fraction of its worth. */
+const takerOf = (account: unknown): number => {
+  const a = trade.accounts().find((x) => x.id === String(account));
+  return a ? feeOf(a).taker : 0;
 };
 
 /** The dragged line's words: its price, what the position makes or loses there after the fee, and that on its margin. */
 const words = (side: 'tp' | 'sl', px: number | null, s: Style): string => {
   if (!px) return side.toUpperCase();
   const size = Number(s.size);
-  const pnl = (px - Number(s.entry)) * size - Math.abs(size) * px * feeOf(s.account);
+  const pnl = (px - Number(s.entry)) * size - Math.abs(size) * px * takerOf(s.account);
   const sign = pnl >= 0 ? '+' : '−';
   const margin = Number(s.margin);
   const roe = margin > 0 ? ` (${sign}${Math.abs((pnl / margin) * 100).toFixed(2)}%)` : '';

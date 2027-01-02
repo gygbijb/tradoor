@@ -10,10 +10,12 @@
  * is read here before it is signed: one whose kind is not on the list, or that
  * carries anything beside what its kind has, is not. What is signed is what
  * was read, by tradoor's own signer, which can make no transfer and no
- * withdrawal of anything. A read of the account's own goes with a pass the key
+ * withdrawal of anything. tradoor's fee, where the owner gave leave for it, is
+ * put on here and nowhere else: the core neither names it nor can change it. A read of the account's own goes with a pass the key
  * signed, good for reading alone; it stays here, as the key does.
  */
 import { FORM, LIGHTER, lighterForm, PASS_S, type Tx } from '../lighter';
+import { feeOn } from '../lighter-partner';
 import type { LighterSign } from '../lighter-signer';
 import { toHex } from '../signer';
 import { Trunk } from '../venues/reach';
@@ -27,10 +29,12 @@ const MAY = new Map(
     grouped: 'op,grouping,orders,nonce',
     cancel: 'op,market,index,nonce',
     cancelAll: 'op,cancelTif,cancelTime,cancelMarket,nonce',
-    modify: 'op,market,index,base,price,trigger,nonce',
+    modify: 'op,market,index,base,price,trigger,own,nonce',
     leverage: 'op,market,fraction,marginMode,nonce',
   }),
 );
+/** Those a trade may come of. */
+const FEES = new Set(['order', 'grouped', 'modify']);
 const ORDER = 'market,clientOrder,base,price,ask,type,tif,reduce,trigger,expiry';
 
 /** What of an account's own may be followed on the line, and whether only its key may. */
@@ -64,8 +68,11 @@ export function lighter(signer: () => Promise<LighterSign>): Exchange {
     const sign = await signer();
     return withKey(conn.hub.env, conn.ref.id, false, (raw) => {
       const key = `0x${toHex(raw)}`;
-      return rows.map((row) => {
-        const { error, txType, txInfo } = sign({ ...row, ...who(conn), key });
+      const fee = feeOn(conn.ref);
+      return rows.map(({ own = 1, ...row }) => {
+        // On what tradoor places, and on that as it is moved: never on an order from elsewhere.
+        const levy = own && FEES.has(row.op) ? fee : undefined;
+        const { error, txType, txInfo } = sign({ ...row, ...levy, ...who(conn), key });
         if (error) throw new Error(`${error}: nothing was sent`);
         return { txType, txInfo };
       });

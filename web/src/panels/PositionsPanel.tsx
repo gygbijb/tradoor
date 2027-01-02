@@ -20,7 +20,7 @@ import { MMR_BAD, MMR_WARN, mmrText } from '../trade/mmr';
 import { waitingExits } from '../trade/waiting-exits';
 import { fundingWhileOpen, realizedOf } from '../trade/realized';
 import { coins, pct, price, usd } from '../trade/format';
-import { heldDecimals, baseOf, futuresMoney, isExit, isSpot, isUsdc, LEFT, PAPER_ID, spotOn, VENUE_INFO, type AccountRef, type Fill, type FundingPay, type Holding, type OpenOrder, type PastOrder, type Position } from '../trade/protocol';
+import { heldDecimals, baseOf, feeOf, futuresMoney, isExit, isSpot, isUsdc, LEFT, PAPER_ID, spotOn, VENUE_INFO, type AccountRef, type Fill, type FundingPay, type Holding, type OpenOrder, type PastOrder, type Position } from '../trade/protocol';
 import { tickerOf } from '../trade/names';
 import { Opening } from '../trade/Opening';
 import '../trade/trade.css';
@@ -651,7 +651,7 @@ function PositionRow(props: { a: AccountRef; p: Position; many: boolean }) {
     return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
   };
   /** What the position makes or loses closed at a price, after the taker fee (Hyperliquid's base tier). */
-  const at = (px: number) => exitPnl({ entry: p().entry, size: p().size, margin: p().margin, price: px, fee: VENUE_INFO[a().venue].fee.taker });
+  const at = (px: number) => exitPnl({ entry: p().entry, size: p().size, margin: p().margin, price: px, fee: feeOf(a()).taker });
   /** The mark on the side the position gains (true) or loses (false); null at the entry or unknown. */
   /** The book's middle; with no book followed, the mark the exchange valued the position at (from its PnL). */
   // Worked again only when the fills or the position change, not on every price.

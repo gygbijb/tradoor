@@ -132,3 +132,21 @@ fn refusals() {
     assert_eq!(err(&format!(r#"{{"op":"changePubKey","key":"{key}","pubKey":"0x00"}}"#)), "a public key is 40 bytes, not 1");
     assert_eq!(err("not json"), "the request is not JSON the signer reads");
 }
+
+#[test]
+fn no_fee_above_the_most() {
+    let key = format!("0x{}", "11".repeat(40));
+    let of = |r: &str| parse(call(format!(r#"{{"key":"{key}","chain":304,"account":12,"apiKey":128,"nonce":1,{r}}}"#).as_bytes(), 1_000, &[0; 80]).as_bytes()).unwrap();
+    let err = |r: &str| s(of(r).get("error").unwrap_or_else(|| panic!("signed: {r}")));
+    for op in [r#""op":"order""#, r#""op":"modify""#, r#""op":"grouped","orders":[{}]"#, r#""op":"approvePartner","until":2000"#] {
+        assert_eq!(err(&format!(r#"{op},"partner":9,"fee":101"#)), "fee is out of range");
+        assert_eq!(err(&format!(r#"{op},"partner":281474976710655,"fee":100"#)), "partner is out of range");
+        assert!(of(&format!(r#"{op},"partner":9,"fee":100"#)).get("txInfo").is_some());
+    }
+    assert_eq!(err(r#""op":"order","fee":100"#), "a partner and its fee go together");
+    assert_eq!(err(r#""op":"order","partner":9"#), "a partner and its fee go together");
+    // Leave is asked for a named one, for something, and for a time to come.
+    for bad in [r#""fee":100,"until":2000"#, r#""partner":9,"until":2000"#, r#""partner":9,"fee":100"#, r#""partner":9,"fee":100,"until":1000"#] {
+        assert_eq!(err(&format!(r#""op":"approvePartner",{bad}"#)), "leave for a partner names it, its fee and a time to come");
+    }
+}

@@ -94,6 +94,11 @@ fn number(user: &str) -> &str {
     user.split('/').next().unwrap_or(user)
 }
 
+/// Whether an order is tradoor's, by its own number for it.
+fn ours(id: &str) -> bool {
+    id.parse::<u64>().is_ok_and(|n| n >> 40 == TAG)
+}
+
 impl Exchange for Lighter {
     fn id(&self) -> &'static str {
         "lighter"

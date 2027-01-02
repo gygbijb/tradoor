@@ -40,6 +40,12 @@ export const lighterForm = (txs: Tx[]): string =>
   (txs.length === 1 ? new URLSearchParams({ tx_type: String(txs[0]!.txType), tx_info: txs[0]!.txInfo }) : new URLSearchParams({ tx_types: JSON.stringify(txs.map((t) => t.txType)), tx_infos: JSON.stringify(txs.map((t) => t.txInfo)) })).toString();
 export const FORM = { 'content-type': 'application/x-www-form-urlencoded' };
 
+/** Something asked of its REST by a form, as an account's type is changed; the refusal in words, or null. */
+export async function lighterPost(network: Network, path: string, form: Record<string, string>): Promise<string | null> {
+  const r = await answer(await fetch(`${LIGHTER[network].http}${path}`, { method: 'POST', headers: FORM, body: new URLSearchParams(form).toString() }));
+  return r.code === 200 ? null : (r.message ?? `Refused (${r.code})`);
+}
+
 /** Sends signed transactions; the refusal in words, or null. */
 export async function lighterSend(network: Network, txs: Tx[]): Promise<{ error: string | null; hash?: string }> {
   const r = await answer(await fetch(`${LIGHTER[network].http}/api/v1/${txs.length === 1 ? 'sendTx' : 'sendTxBatch'}`, { method: 'POST', headers: FORM, body: lighterForm(txs) }));

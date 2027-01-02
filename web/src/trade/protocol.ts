@@ -71,8 +71,8 @@ export const VENUE_INFO: Record<Venue, VenueInfo> = {
 export const OPEN_VENUES: readonly Venue[] = ['bybit', 'gate', 'bitget'];
 /** tradoor's trading partners, named as such where an account is added: orders there carry its partner code (trade/partner.ts). */
 export const PARTNER_VENUES: readonly Venue[] = ['bybit', 'gate', 'bitget'];
-/** The exchanges an account can be added for, the open ones first: training's is there for every signed-in browser on its own. */
-export const ADDABLE = [...new Set([...OPEN_VENUES, ...(Object.keys(VENUE_INFO) as Venue[])])].filter((v) => VENUE_INFO[v].connect !== 'none');
+/** The exchanges an account can be added for, the open ones first and Lighter next: training's is there for every signed-in browser on its own. */
+export const ADDABLE = [...new Set([...OPEN_VENUES, 'lighter' as Venue, ...(Object.keys(VENUE_INFO) as Venue[])])].filter((v) => VENUE_INFO[v].connect !== 'none');
 /** Those still being tried out: the admin's on tradoor's own site, and nobody else's, a self-run server's owner included (the server's `TRIED_EXCHANGES`). */
 export const TRIED_VENUES: readonly Venue[] = ['binance', 'okx', 'bingx', 'bitunix'];
 /** The exchanges an account may be added on here: the open ones, with `every` the others too, and with `trying` those being tried out. */
@@ -113,7 +113,13 @@ export interface AccountRef {
   created: number;
   /** The tradoor account it is kept for (the server's one-way name of it): shown and opened only while that account is signed in. */
   holder?: string;
+  /** Lighter: the leave its owner's wallet gave for tradoor's fee on the trades made here (lighter-partner.ts): the account it goes to, the most it may be in millionths, and until when, ms. */
+  partner?: { account: number; fee: number; until: number };
+  /** All it pays on a trade, as fractions of its worth, where that is known to be other than its exchange's base tier. */
+  fee?: { maker: number; taker: number };
 }
+/** What an account pays on a trade: its own fees where they are known, or its exchange's base tier's. */
+export const feeOf = (a: Pick<AccountRef, 'venue' | 'fee'>): { maker: number; taker: number } => a.fee ?? VENUE_INFO[a.venue].fee;
 /** What an exchange's check of a key says to keep with it. */
 export type KeptWith = Partial<Pick<AccountRef, 'validUntil' | 'bound'>>;
 
@@ -466,7 +472,7 @@ export type ToWorker =
   | { t: 'bybitOauth'; id: number; label: string; code: string }
   | { t: 'bitgetOauth'; id: number; label: string; serial: string }
   | { t: 'lighterKey'; id: number; network: Network; owner: string; accountIndex: number; apiKeyIndex: number }
-  | { t: 'lighterRegister'; id: number; network: Network; owner: string; label: string; accountIndex: number; apiKeyIndex: number; l1Sig: string }
+  | { t: 'lighterRegister'; id: number; network: Network; owner: string; label: string; accountIndex: number; apiKeyIndex: number; l1Sig: string; /** The wallet's word for tradoor's fee, where it was asked. */ feeSig?: string }
   | { t: 'rename'; account: string; label: string }
   | { t: 'remove'; account: string }
   | { t: 'removeAll' }

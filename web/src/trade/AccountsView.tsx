@@ -15,12 +15,13 @@ import { bitgetConsent } from './bitget-oauth';
 import { consent } from './bybit-oauth';
 import { askConsentWays, askingWays, bybitSetup, consentWays } from './consent-ways';
 import { BYBIT_SITES, keyPage, type BybitSite } from './bybit-sites';
-import { short } from './format';
+import { rate, short } from './format';
 import { EXCHANGES, ExchangeLogo } from '../lib/exchanges';
 import { VenueLogo } from './venue-logo';
 import { API } from './hyperliquid';
 import { addable, netName, TRIED_VENUES, VENUE_INFO, VENUE_LIST, VENUE_NAME, type AccountRef, type Network, type Venue } from './protocol';
 import { LIGHTER, TRADOOR_KEY_INDEX } from './lighter';
+import { partnerOn } from './lighter-partner';
 import { tl, tlf, tlx } from '../lib/i18n';
 import { everyExchange, trying } from './present';
 import { closeOverlay, setJournalOpen, setTrainingOpen } from '../app/ui';
@@ -106,6 +107,7 @@ export function AccountRow(props: { a: AccountRef; onPick?: (id: string) => void
           <Show when={a().mode === 'watch' || a().venue === 'lighter' || expires()}>
             <span>{a().mode === 'watch' ? tl('watch only') : a().venue === 'lighter' ? tlf('API key {0}', a().apiKeyIndex) : tlf('key until {0}', expires())}</span>
           </Show>
+          <Show when={a().partner}>{(p) => <span data-tip="On each trade made through tradoor, on top of the exchange's own fee">{tlf('tradoor fee {0}', rate(p().fee / 1e6))}</span>}</Show>
         </div>
       </div>
       <span class="om-acc-val num">{isRead(a().id) ? `$${state()!.value.toLocaleString('en-US', { maximumFractionDigits: 2 })}` : '—'}</span>
@@ -187,6 +189,8 @@ export function AddAccount(props: { venue?: Venue; onNetwork?: (n: NetTag) => vo
     if (no) setError(no);
     else (setDone(ok), setKey(''), setLabel(''), props.onDone?.());
   };
+  /** tradoor's fee, where the wallet is asked for leave to take one. */
+  const levy = () => (venue() === 'lighter' ? partnerOn(network()) : null);
   const app = () => (venue() === 'hyperliquid' ? API[network()].app : LIGHTER[network()].app);
   createEffect(() => VENUE_INFO[venue()].connect === 'wallet' && props.onNetwork?.({ live: network() !== 'testnet', name: network() === 'testnet' ? tl(VENUE_INFO[venue()].test) : tl('Live') }));
   return (
@@ -305,8 +309,13 @@ export function AddAccount(props: { venue?: Venue; onNetwork?: (n: NetTag) => vo
       <p class="dim om-note">
         {venue() === 'hyperliquid'
           ? tl('Your wallet signs once to approve a key made here: it places and cancels orders, it cannot withdraw. Nothing is moved.')
-          : tl("Your wallet signs once to register an API key made here. Lighter lets an API key withdraw only back to your own address, and tradoor's signer cannot sign a withdrawal or transfer at all. Nothing is moved.")}
+          : levy()
+            ? tlf("Your wallet signs twice: to register an API key made here, and to allow tradoor a fee of {0} on each trade made through tradoor, for ten years. Lighter lets an API key withdraw only back to your own address, and tradoor's signer cannot sign a withdrawal or transfer at all. Nothing is moved.", rate(levy()!.fee / 1e6))
+            : tl("Your wallet signs once to register an API key made here. Lighter lets an API key withdraw only back to your own address, and tradoor's signer cannot sign a withdrawal or transfer at all. Nothing is moved.")}
       </p>
+      <Show when={levy()}>
+        <p class="warn om-note">{tl("Lighter allows such a fee on Plus and Advanced accounts only, so connecting moves a Standard account to Plus. Lighter's own fee is then 0.01% as a taker and 0.004% as a maker, on trades made on Lighter's own site too.")}</p>
+      </Show>
       <details>
         <summary>{tlf('Paste a key made on {0}', VENUE_NAME[venue()])}</summary>
         <p class="dim om-note">

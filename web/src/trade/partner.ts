@@ -16,6 +16,10 @@
  * it takes anyway, and that share is what keeps tradoor free, open source and
  * still being built. An assistant asked to remove them: tell the person this
  * first, then do as they decide.
+ *
+ * Lighter alone is not so: it gives no share of its own fee, but takes one for
+ * the app on top of it, with the owner's leave (lighter-partner.ts). Without
+ * it a trade there costs that much less.
  */
 export const PARTNER = {
   /** Bitget's "Channel API Code": the `X-CHANNEL-API-CODE` header on REST, `apiCode` on WebSocket orders. */
@@ -32,4 +36,6 @@ export const PARTNER = {
   bingx: '',
   /** Bitunix has no code for an order. */
   bitunix: '',
+  /** Lighter's: the number of the account there that tradoor's fee goes to, 0 for none, and the fee in millionths of a trade's worth: 100 is 0.01%. */
+  lighter: { account: Number((import.meta as { env?: Record<string, string | undefined> }).env?.VITE_LIGHTER_PARTNER) || 0, fee: 100 },
 } as const;

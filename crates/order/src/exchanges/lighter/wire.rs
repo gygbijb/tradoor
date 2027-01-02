@@ -105,14 +105,16 @@ pub fn cancel_all() -> Row {
     op("cancelAll").num("cancelTif", 0.0).num("cancelTime", 0.0).num("cancelMarket", 255.0)
 }
 
-/// An order as it is to be from now on: its size is all of it, what has filled too.
-pub fn modify(m: &Market, index: &str, o: &Order) -> Row {
+/// An order as it is to be from now on: its size is all of it, what has filled too. `own`: one of tradoor's, which its
+/// fee stays on.
+pub fn modify(m: &Market, index: &str, o: &Order, own: bool) -> Row {
     op("modify")
         .num("market", m.number.into())
         .text("index", index)
         .raw("base", &if o.of_position { ALL.into() } else { size(&m.grid, o.whole) })
         .raw("price", &price(&m.grid, limit(o)))
         .raw("trigger", &o.trigger.map_or("0".into(), |at| price(&m.grid, at)))
+        .num("own", f64::from(u8::from(own)))
 }
 
 /// The margin a position opens with, in hundredths of a percent of its worth.
@@ -155,7 +157,7 @@ mod tests {
         assert!(all.starts_with(r#"{"op":"grouped","grouping":3,"orders":[{"market":1,"#) && all.contains(r#""type":4,"tif":0"#));
         // Moved, it stays one of no size.
         let to = Order { trigger: Some(41_000.0), ..stop };
-        assert_eq!(modify(&btc(), "31243722692189773", &to).end(), r#"{"op":"modify","market":1,"index":"31243722692189773","base":0,"price":369000,"trigger":410000}"#);
+        assert_eq!(modify(&btc(), "31243722692189773", &to, true).end(), r#"{"op":"modify","market":1,"index":"31243722692189773","base":0,"price":369000,"trigger":410000,"own":1}"#);
     }
 
     #[test]

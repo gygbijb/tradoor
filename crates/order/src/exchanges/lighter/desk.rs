@@ -271,8 +271,8 @@ fn fill(t: &Json, me: &str) -> Option<Fill> {
         time: time(num(t, "timestamp")),
         dir,
         pnl: made,
-        // In millionths of what it was worth; a standard account pays none.
-        fee: num(t, "usd_amount") * own("fee") / 1e6,
+        // In millionths of what it was worth, Lighter's and that of the app it was made through; a standard account pays none.
+        fee: num(t, "usd_amount") * (own("fee") + num(t, if maker { "integrator_maker_fee" } else { "integrator_taker_fee" })) / 1e6,
         oid: 0,
         tid: 0,
         xid: first(t, TRADE).into(),
@@ -849,14 +849,17 @@ impl LighterDesk {
         if let Some(no) = self.fires(a, m, new).await {
             return Some(no);
         }
-        let of = Of::Moved {
+        let of = |cid| Of::Moved {
             by: by.clone(),
             cid,
             m: m.clone(),
             price: (new.trigger.is_none() || !wire::at_market(new)).then(|| m.grid.px(new.price)),
             trigger: new.trigger.map(|at| m.grid.px(at)),
         };
-        self.one(a, wire::modify(m, &by, new), of, !new.reduce_only).await
+        // One tradoor placed keeps tradoor's fee as it is moved; one from elsewhere is given none.
+        let own = cid.as_deref().is_some_and(super::ours);
+        let of = of(cid);
+        self.one(a, wire::modify(m, &by, new, own), of, !new.reduce_only).await
     }
 
     /// One of the position's put in the place of those there. The one there is moved; else the new is on before the old

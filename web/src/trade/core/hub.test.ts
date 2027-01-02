@@ -21,6 +21,7 @@ import { BYBIT } from './bybit.ts';
 import { compiled, Hub, OWN } from './checks.ts';
 import { CoreHub, listed } from './hub.ts';
 import { lighter } from './lighter.ts';
+import { PARTNER } from '../partner.ts';
 import { FELL } from './module.ts';
 import SAVED from './hub.saved.json' with { type: 'json' };
 
@@ -287,6 +288,31 @@ test('of Lighter, the transactions an order needs are signed as they were read; 
   assertEquals(JSON.parse(await own.frame('td4', 'watch', 'account_all_positions/7', conn) as string), { type: 'subscribe', channel: 'account_all_positions/7' });
   assertEquals(asked.filter((r) => r.op === 'auth').length, 1);
   assert(keys.length === 4 && keys.every((k) => k.every((b) => b === 0)), 'each key is wiped once it has signed');
+});
+
+test("of Lighter, tradoor's fee is put on by the host alone, with the owner's leave: on what tradoor places and moves, never on an order from elsewhere", async () => {
+  const asked: any[] = [];
+  const own = lighter(async () => (req) => (asked.push(req), { txType: 14, txInfo: '{}' }));
+  const env = { say() {}, secret: async () => new Uint8Array(40).fill(7), activity: () => () => {}, auth: () => ({}) };
+  const conn = (partner?: object) => ({ hub: { env, network: 'mainnet', name: 'Lighter' }, ref: { id: 'l', network: 'mainnet', accountIndex: 7, apiKeyIndex: 128, partner } }) as never;
+  const o = { market: 1, clientOrder: 103_000_000_000_000, base: 1000, price: 450_000, ask: 0, type: 0, tif: 1, reduce: 0, trigger: 0, expiry: -1 };
+  const moved = (is: number) => ({ op: 'modify', market: 1, index: '31243722692189773', base: 1000, price: 450_000, trigger: 0, own: is, nonce: 5 });
+  const rows = [{ op: 'order', order: o, nonce: 5 }, { op: 'grouped', grouping: 1, orders: [o, o], nonce: 6 }, moved(1), moved(0), { op: 'cancel', market: 1, index: '5', nonce: 8 }, { op: 'leverage', market: 1, fraction: 500, marginMode: 0, nonce: 9 }];
+  const fees = async (partner?: object) => (asked.splice(0), await own.frame('td1', 'send', JSON.stringify(rows), conn(partner)), asked.map((r) => [r.partner, r.fee]));
+  const none = [undefined, undefined];
+  const leave = { account: 900, fee: 100, until: Date.now() + 60_000 };
+  const was = PARTNER.lighter.account;
+  try {
+    assertEquals(await fees(leave), rows.map(() => none), 'with no account to collect it there is none');
+    Object.assign(PARTNER.lighter, { account: 900 });
+    assertEquals(await fees(leave), [[900, 100], [900, 100], [900, 100], none, none, none]);
+    assert(asked.every((r) => !('own' in r)), 'what only the host is told is not signed');
+    for (const no of [undefined, { ...leave, account: 901 }, { ...leave, until: Date.now() - 1 }]) assertEquals(await fees(no), rows.map(() => none));
+    // The core cannot name a partner, nor a fee.
+    for (const more of [{ partner: 5 }, { fee: 1000 }, { partner: 5, fee: 100 }]) await assertRejects(async () => await own.frame('td1', 'send', JSON.stringify([{ ...rows[0], ...more }]), conn(leave)), Error, 'nothing was sent');
+  } finally {
+    Object.assign(PARTNER.lighter, { account: was });
+  }
 });
 
 test("a path with an order's id in it is on the list for one id, and for nothing put in its place", () => {

@@ -28,7 +28,7 @@ import { cancel, guardsFor, order, trade } from './client';
 import { coins, pct, price, usd } from './format';
 import { BoxPicks } from './OrderBoxes';
 import { amountForRisk, fromPicks, fromPrice, ladder, nearerTo, stopFee, totalWorth, type Ladder, type LadderSpec, type Rounding } from './ladder';
-import { baseOf, freeFor, isExit, isSpot, SPOT_QUOTE, VENUE_INFO, VENUE_NAME, type AccountRef, type MarketInfo, type OpenOrder, type OrderRequest } from './protocol';
+import { baseOf, feeOf, freeFor, isExit, isSpot, SPOT_QUOTE, VENUE_NAME, type AccountRef, type MarketInfo, type OpenOrder, type OrderRequest } from './protocol';
 import { WheelNum } from './WheelNum';
 
 /**
@@ -303,7 +303,7 @@ export function Scaler(props: { account: AccountRef; coin: string; info: MarketI
     const lev = data()?.leverage || 1;
     const value = state()?.value ?? 0;
     const usdTotal = ls.reduce((s, l) => s + l.usd, 0);
-    const loss = ls.reduce((s, l) => s + l.loss + stopFee(l, VENUE_INFO[a().venue].fee.taker), 0);
+    const loss = ls.reduce((s, l) => s + l.loss + stopFee(l, feeOf(a()).taker), 0);
     const margin = usdTotal / lev;
     return { usd: usdTotal, loss, margin, lev, value, free: freeFor(state(), props.coin), riskShare: value > 0 ? loss / value : 0, marginShare: value > 0 ? margin / value : 0 };
   };
@@ -364,7 +364,7 @@ export function Scaler(props: { account: AccountRef; coin: string; info: MarketI
       });
       if (n > 1 && l.avg > 0) lines.push({ price: l.avg, label: phone ? '' : `Avg ${side.toLowerCase()} · ${usd(l.usd)} · ${coins(l.size, dec())}`, tone: 'entry', box: true, tag: !phone });
       if (l.stop) {
-        const lost = l.loss + stopFee(l, VENUE_INFO[a().venue].fee.taker);
+        const lost = l.loss + stopFee(l, feeOf(a()).taker);
         const value = state()?.value ?? 0;
         const share = value > 0 ? ` (${pct(lost / value, false)})` : '';
         lines.push({ price: l.stop, label: phone ? `SL −${usd(lost)}${share}` : `Stop · ${coins(l.size, dec())} · −${usd(lost)}${share}`, tone: 'sl' });

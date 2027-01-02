@@ -37,13 +37,13 @@ import { Scaler } from '../trade/Scaler';
 import { ConditionsEditor, useConditions } from '../trade/Conditions';
 import { formatPrice } from '../lib/format';
 import { coinOfMarket, follow, leverage, openAccounts, order, pickAccount, pickedAccount, placeOf, runAlgo, spotMarket, spotOfMarket, spotRead, trade, turnedAway, unlock, whyUnread } from '../trade/client';
-import { coins, pct, price, short, usd } from '../trade/format';
+import { coins, pct, price, rate, short, usd } from '../trade/format';
 import { fillEstimate } from '../trade/fill-estimate';
 import { countdown, fundingNow, type FundingNow } from '../trade/funding-now';
 import { Slider } from '../trade/Slider';
 import { minimumCoins, ticketAmount, ticketSize, type TicketUnit } from '../trade/ticket-size';
 import { orderLiq } from '../trade/liq';
-import { baseOf, freeFor, isSpot, isUsdc, netName, PAPER_ID, PARTNER_VENUES, spotOn, SPOT_QUOTE, VENUE_INFO, VENUE_NAME, type AccountRef, type Network, type Venue, type AlgoSpec, type Kind, type OrderRequest } from '../trade/protocol';
+import { baseOf, feeOf, freeFor, isSpot, isUsdc, netName, PAPER_ID, PARTNER_VENUES, spotOn, SPOT_QUOTE, VENUE_INFO, VENUE_NAME, type AccountRef, type Network, type Venue, type AlgoSpec, type Kind, type OrderRequest } from '../trade/protocol';
 import { chartFor, elsewhere, pricesOf, productFor, tickerOf } from '../trade/names';
 import { Opening } from '../trade/Opening';
 import type { GuideKind } from '../trade/OrderGuide';
@@ -819,6 +819,18 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
               </dt>
               <dd class="om-liq">{liqText(false)}</dd>
             </div>
+            {/* Where tradoor has a fee of its own in it: all of it, as if the order took, unless it can only rest. */}
+            <Show when={a().partner}>
+              {(p) => {
+                const share = () => feeOf(a())[!algo() && kind() === 'limit' && post() ? 'maker' : 'taker'];
+                return (
+                  <div>
+                    <dt data-tip={tlf("{0} as a taker, {1} as a maker: {2}'s own fee plus tradoor's {3}", rate(feeOf(a()).taker), rate(feeOf(a()).maker), VENUE_NAME[a().venue], rate(p().fee / 1e6))}>{tl('Fee')}</dt>
+                    <dd>{size() > 0 ? `${usd(sent() * refPrice() * share())} · ` : ''}{rate(share())}</dd>
+                  </div>
+                );
+              }}
+            </Show>
             </Show>
           </dl>
           <Show when={!algo() && !spot()}>

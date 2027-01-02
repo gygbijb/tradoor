@@ -52,6 +52,16 @@ Deno.test('a key registration carries the message the wallet signs', () => {
   assert(r.messageToSign.startsWith(`Register Lighter Account\n\npubkey: ${publicKey}\nnonce: 0x0000000000000000\naccount index: 0x000000000000000c\napi key index: 0x0000000000000080\n`));
 });
 
+Deno.test("leave for tradoor's fee carries the message the wallet signs, and no fee above 0.01% is signed", () => {
+  const { privateKey } = sign({ op: 'generate' });
+  const of = { key: privateKey, chain: 304, account: 12, apiKey: 128, nonce: 1, partner: 900, fee: 100 };
+  const r = sign({ op: 'approvePartner', ...of, until: Date.now() + 3_650 * 86_400_000 });
+  assertEquals(r.txType, 45);
+  assert(r.messageToSign.startsWith('Approve Integrator\n\nnonce: 0x0000000000000001\naccount index: 0x000000000000000c\napi key index: 0x0000000000000080\nintegrator account index: 0x0000000000000384\nmax perps taker fee: 0x0000000000000064\n'));
+  assertEquals(JSON.parse(sign({ op: 'order', ...of, order: {} }).txInfo).L2TxAttributes, { 1: 900, 2: 100, 3: 100 });
+  for (const op of ['approvePartner', 'order', 'grouped', 'modify']) assertEquals(sign({ op, ...of, fee: 101, until: Date.now() + 1000, orders: [{}] }).error, 'fee is out of range');
+});
+
 Deno.test('refusals come back as words', () => {
   assertEquals(sign({ op: 'order' }).error, 'empty private key');
   assertEquals(sign({ op: 'withdraw', key: `0x${'11'.repeat(40)}` }).error, 'no such operation: "withdraw"');
