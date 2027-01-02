@@ -78,7 +78,7 @@ const SECTIONS: { id: string; title: string; rows: Row[]; trading?: boolean }[] 
       { what: 'Drawing tools on the left or the right', mouse: 'right-click them' },
       { what: 'Magnet: off, weak, strong', acts: ['magnet'] },
       { what: 'Hold for a strong magnet while drawing', keys: k('Ctrl') },
-      { what: 'Keep a line level while drawing or dragging it', keys: k('Shift') },
+      { what: 'Keep a line level, or a trendline upright, while drawing or dragging it', keys: k('Shift') },
       { what: 'Undo the last drawing change', keys: k('Ctrl Z') },
       { what: 'Redo', keys: k('Ctrl Shift Z', 'Ctrl Y') },
       { what: 'Cancel the tool, or deselect', keys: k('Esc') },

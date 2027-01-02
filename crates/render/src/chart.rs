@@ -930,6 +930,8 @@ pub struct Chart {
     tool_style: DrawingStyle,
     /// Shift held: lines being drawn or reshaped stay level.
     shift: bool,
+    /// Which way Shift last held a trendline: upright, or level.
+    upright: std::cell::Cell<bool>,
     /// Where drawing anchors are pulled: nowhere, a bar's price when near it, or always.
     magnet: Magnet,
     /// Ctrl held: a strong magnet for as long as it is while drawing, whichever is chosen.
@@ -1045,6 +1047,7 @@ impl Chart {
             drawings: Vec::new(),
             tool_style: DrawingStyle::default(),
             shift: false,
+            upright: std::cell::Cell::default(),
             magnet: Magnet::Off,
             ctrl: false,
             touch_input: false,
@@ -5745,6 +5748,11 @@ impl Chart {
             return;
         }
         let shift = self.shift;
+        // Shift keeps a trendline level with its other end, or upright over it.
+        let line = self.drawings.iter().find(|d| d.id == Some(id) && d.kind == DrawingKind::Trendline && d.points.len() == 2 && index < 2);
+        if let Some(other) = line.map(|d| d.points[1 - index]) {
+            anchor = self.constrain(DrawingKind::Trendline, &[other], anchor, (x, y));
+        }
         // A channel's handles past its first line's ends work on screen, where its lines are parallel.
         let channel = self.drawings.iter().find(|d| d.id == Some(id)).filter(|d| d.kind == DrawingKind::Channel && d.points.len() == 3 && (2..=4).contains(&index));
         if let Some(placed) = channel.and_then(|d| self.place(d, false)) {
@@ -5804,7 +5812,7 @@ impl Chart {
                 p[2].time = right;
             } else {
                 // Shift keeps a line level with its other end.
-                if shift && index < 2 && matches!(shape.kind, DrawingKind::Trendline | DrawingKind::Channel | DrawingKind::Measure | DrawingKind::Fib) {
+                if shift && index < 2 && matches!(shape.kind, DrawingKind::Channel | DrawingKind::Measure | DrawingKind::Fib) {
                     if let Some(other) = shape.points.get(1 - index) {
                         anchor.price = other.price;
                     }
@@ -5817,15 +5825,32 @@ impl Chart {
         self.touch();
     }
 
-    /// With Shift held, the next anchor of a line sits level with the one before.
-    fn constrain(&self, kind: DrawingKind, before: &[Anchor], mut a: Anchor) -> Anchor {
+    /// With Shift held, the next anchor of a line sits level with the one before. A trendline's goes the way the
+    /// pointer, `at`, is from it: level, or upright.
+    fn constrain(&self, kind: DrawingKind, before: &[Anchor], mut a: Anchor, at: (f32, f32)) -> Anchor {
         let lines = matches!(kind, DrawingKind::Trendline | DrawingKind::Path | DrawingKind::Fib | DrawingKind::Measure) || (kind == DrawingKind::Channel && before.len() == 1);
         if self.shift && lines {
             if let Some(prev) = before.last() {
+                if let Some(x) = self.upright_over(prev, at, a.price).filter(|_| kind == DrawingKind::Trendline) {
+                    // The magnet's pull is from the bar the line stands on, not the one the pointer is over.
+                    return Anchor { time: prev.time, price: self.point_at(x, at.1).map_or(a.price, |p| p.price) };
+                }
                 a.price = prev.price;
             }
         }
         a
+    }
+
+    /// Where a line held straight from `prev` stands, when the pointer, `at`, is more above or below it than beside it,
+    /// and so is the `price` the magnet took from there: a steep market beside it does not stand the line up.
+    /// Near the diagonal it stays the way it was, so a hand's shake does not flip it.
+    fn upright_over(&self, prev: &Anchor, at: (f32, f32), price: f64) -> Option<f32> {
+        let from = self.time.x(time_to_logical(&self.times, prev.time)?) as f32;
+        let scale = self.panes.get(self.draw_pane)?.scale;
+        let y = scale.y(prev.price) as f32;
+        let (across, up) = ((at.0 - from).abs(), (at.1 - y).abs().min((scale.y(price) as f32 - y).abs()));
+        self.upright.set(up > 2.0 && if self.upright.get() { up * 1.25 >= across } else { up > across * 1.25 });
+        self.upright.get().then_some(from)
     }
 
     /// Shift a whole drawing by a pointer move: along the bars, and by the same
@@ -5927,9 +5952,9 @@ impl Chart {
         }
     }
 
-    fn draft_with(&mut self, kind: DrawingKind, extra: Option<Anchor>) {
+    fn draft_with(&mut self, kind: DrawingKind, extra: Option<(Anchor, (f32, f32))>) {
         let mut points = self.placed.clone();
-        points.extend(extra.map(|a| self.constrain(kind, &self.placed, a)));
+        points.extend(extra.map(|(a, at)| self.constrain(kind, &self.placed, a, at)));
         self.draft = Some(self.draft_of(kind, points));
     }
 
@@ -6016,7 +6041,7 @@ impl Chart {
                     if let Some(end) = self.point_at(x, y) {
                         let mut points = self.placed.clone();
                         points.push(start);
-                        let end = self.constrain(kind, &points, end);
+                        let end = self.constrain(kind, &points, end, (x, y));
                         points.push(end);
                         self.draft = Some(self.draft_of(kind, points));
                     }
@@ -6036,7 +6061,7 @@ impl Chart {
         }
         if let Some(tool) = self.tool.filter(|t| *t != DrawingKind::Brush && !self.placed.is_empty() && !matches!(self.drag, Drag::Draw { .. })) {
             if let Some(a) = self.point_at(x, y) {
-                self.draft_with(tool, Some(a));
+                self.draft_with(tool, Some((a, (x, y))));
             }
         }
         self.cursor = self.cursor_for(x, y);
@@ -6195,7 +6220,7 @@ impl Chart {
                         points.push(end);
                     } else {
                         points.push(start);
-                        let end = self.constrain(kind, &points, end);
+                        let end = self.constrain(kind, &points, end, (x, y));
                         points.push(end);
                     }
                     if points.len() >= kind.arity() {
@@ -6203,7 +6228,7 @@ impl Chart {
                         self.finish_tool();
                     } else {
                         self.placed = points;
-                        self.draft_with(kind, Some(end));
+                        self.draft_with(kind, Some((end, (x, y))));
                     }
                 }
             }
@@ -6330,12 +6355,12 @@ impl Chart {
                     self.finish_path();
                     return;
                 }
-                let anchor = self.constrain(tool, &self.placed, anchor);
+                let anchor = self.constrain(tool, &self.placed, anchor, (x, y));
                 self.placed.push(anchor);
                 if tool.open_ended() || self.placed.len() < tool.arity() {
                     // The draft repeats the newest anchor so it has something to
                     // rubber-band from before the pointer moves.
-                    self.draft_with(tool, Some(anchor));
+                    self.draft_with(tool, Some((anchor, (x, y))));
                     return;
                 }
                 let points = std::mem::take(&mut self.placed);
@@ -10374,6 +10399,68 @@ mod tests {
         let Some(Event::DrawingCreated { points, .. }) = events.first() else { panic!("{events:?}") };
         assert_eq!(points[0].price, points[1].price, "the second end sits at the first one's price");
         assert!(points[1].time > points[0].time);
+    }
+
+    #[test]
+    fn shift_stands_a_trendline_upright_when_pulled_up_or_down() {
+        let mut c = chart();
+        c.set_tool(Some(DrawingKind::Trendline));
+        c.set_shift(true);
+        c.pointer_down(300.0, 200.0, 0);
+        c.pointer_up(300.0, 200.0);
+        let (x, y) = { let a = c.placed[0]; (c.time.x(time_to_logical(&c.times, a.time).unwrap()) as f32, c.panes[0].scale.y(a.price) as f32) };
+        let upright = |c: &Chart| { let p = &c.draft.as_ref().unwrap().points; (p[0].time == p[1].time, p[0].price == p[1].price) };
+        c.pointer_move(x + 100.0, y + 110.0);
+        assert_eq!(upright(&c), (false, true), "level until it is clearly pulled down");
+        c.pointer_move(x + 60.0, y + 110.0);
+        assert_eq!(upright(&c), (true, false), "then upright");
+        c.pointer_move(x + 115.0, y + 110.0);
+        assert!(upright(&c).0, "and still, a little past the diagonal");
+        c.pointer_move(x + 200.0, y + 110.0);
+        assert_eq!(upright(&c), (false, true), "pulled aside, level again");
+        c.pointer_move(x + 20.0, y + 110.0);
+        let shown = c.draft.as_ref().unwrap().points.clone();
+        c.pointer_down(x + 20.0, y + 110.0, 0);
+        c.pointer_up(x + 20.0, y + 110.0);
+        let events = c.take_events();
+        let Some(Event::DrawingCreated { points, .. }) = events.iter().find(|e| matches!(e, Event::DrawingCreated { .. })) else { panic!("{events:?}") };
+        assert_eq!(*points, shown, "placed as it was shown");
+        // An end of a line there already, the same.
+        let other = points[0];
+        c.set_drawings(vec![DrawingShape::new(Some(4), DrawingKind::Trendline, points.clone())]);
+        c.move_anchor(4, 1, x + 150.0, y + 20.0);
+        assert_eq!(c.drawings[0].points[1].price, other.price);
+        c.move_anchor(4, 1, x + 20.0, y - 90.0);
+        assert_eq!(c.drawings[0].points[1].time, other.time);
+        c.set_shift(false);
+        c.move_anchor(4, 1, x + 150.0, y - 90.0);
+        assert!(c.drawings[0].points[1].time != other.time && c.drawings[0].points[1].price != other.price, "free without Shift");
+        // Under a strong magnet it runs between the prices of the bar it stands on.
+        let mut c = chart();
+        let bar = (0..c.candles.len()).filter(|i| (100.0..600.0).contains(&c.time.x(*i as f64))).max_by(|i, j| { let r = |i: &usize| c.candles[*i].high - c.candles[*i].low; r(i).total_cmp(&r(j)) }).unwrap();
+        let (x, high, low) = (c.time.x(bar as f64) as f32, c.candles[bar].high, c.candles[bar].low);
+        let y = |c: &Chart, p: f64| c.panes[0].scale.y(p) as f32;
+        let (top, foot) = (y(&c, high) - 40.0, y(&c, low) + 40.0);
+        c.set_tool(Some(DrawingKind::Trendline));
+        c.set_shift(true);
+        c.set_ctrl(true);
+        c.pointer_down(x, top, 0);
+        c.pointer_up(x, top);
+        c.pointer_move(x + 1.0, foot);
+        let p = c.draft.as_ref().unwrap().points.clone();
+        assert_eq!((p[0].price, p[1].price, p[0].time), (high, low, p[1].time));
+        c.pointer_move(x + 150.0, top);
+        let p = &c.draft.as_ref().unwrap().points;
+        assert!(p[0].price == p[1].price && p[0].time < p[1].time, "level beside it, however far the pointer is from the bars");
+        // The others with Shift stay level.
+        let mut c = chart();
+        c.set_tool(Some(DrawingKind::Measure));
+        c.set_shift(true);
+        c.pointer_down(300.0, 200.0, 0);
+        c.pointer_up(300.0, 200.0);
+        c.pointer_move(310.0, 320.0);
+        let p = &c.draft.as_ref().unwrap().points;
+        assert!(p[0].price == p[1].price && p[0].time != p[1].time);
     }
 
     #[test]
