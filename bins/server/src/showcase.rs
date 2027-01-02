@@ -706,7 +706,7 @@ pub fn still(frame: &Frame) -> Value {
                 Baseline::Middle => "middle",
                 Baseline::Bottom => "bottom",
             };
-            json!([clip_of(t.clip), (t.x * dpr).round() as i64, (t.y * dpr).round() as i64, t.text, hex(t.color), align, baseline, round(t.size), u8::from(t.bold), t.background.map_or(json!(0), |b| json!(hex(b))), u8::from(t.soft)])
+            json!([clip_of(t.clip), (t.x * dpr).round() as i64, (t.y * dpr).round() as i64, t.text, hex(t.color), align, baseline, round(t.size), t.face & 1, t.background.map_or(json!(0), |b| json!(hex(b))), u8::from(t.soft)])
         })
         .collect();
     let mut out = json!({
