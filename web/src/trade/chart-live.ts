@@ -453,8 +453,8 @@ function shapesOf(
     const how = hide ? HIDDEN : `${coins(p.size, dec)} · ${usd(p.pnl, true)} (${pct(roeOf(a.venue, p))})`;
     out.push(handle(entryLine(p.entry, `${p.size > 0 ? '▲ LONG' : '▼ SHORT'} ${how}${c.who}`, tone), { live: 'entry', account: a.id, coin, mark, long: p.size > 0 ? 1 : 0, entry: p.entry, size: p.size, margin: roiMargin(a.venue, p) }));
     const liq = liqOf(a, p);
-    // Where it is anywhere near: a line far off the chart only squeezes its scale.
-    if (liq && liq > 0 && Math.abs(liq - p.entry) / p.entry < 0.5) out.push(level(liq, `Liq.${p.liquidation ? '' : ' est.'}${c.who}`, c.warn, 'dashed'));
+    // Where it is anywhere near: a line far off the chart only squeezes its scale. None with amounts hidden: the axis would say it.
+    if (!hide && liq && liq > 0 && Math.abs(liq - p.entry) / p.entry < 0.5) out.push(level(liq, `Liq.${p.liquidation ? '' : ' est.'}${c.who}`, c.warn, 'dashed'));
   }
 
   // Orders of one kind at one price (a ladder's stops, say) are one line: their total, how many, and a

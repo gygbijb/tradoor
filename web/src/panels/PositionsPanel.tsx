@@ -19,7 +19,7 @@ import { distance, exitPnl, markOf } from '../trade/liq';
 import { MMR_BAD, MMR_WARN, mmrText } from '../trade/mmr';
 import { waitingExits } from '../trade/waiting-exits';
 import { fundingWhileOpen, realizedOf } from '../trade/realized';
-import { coins, pct, price, usd } from '../trade/format';
+import { coins, liqPrice, pct, price, usd } from '../trade/format';
 import { heldDecimals, baseOf, feeOf, futuresMoney, isExit, isSpot, isUsdc, LEFT, PAPER_ID, spotOn, VENUE_INFO, type AccountRef, type Fill, type FundingPay, type Holding, type OpenOrder, type PastOrder, type Position } from '../trade/protocol';
 import { tickerOf } from '../trade/names';
 import { Opening } from '../trade/Opening';
@@ -570,7 +570,7 @@ function Liq(props: { a: AccountRef; p: Position }) {
   const d = () => (liq() ? distance(markOf(props.p), liq()!) : null);
   const tip = () => {
     const how = props.p.liquidation ? tl('Liquidation, as the exchange gives it') : !props.p.cross ? tl('Liquidation, estimated from the leverage') : liq() ? tl('Liquidation, estimated from the whole account: cross margin') : tl('None: on cross margin the whole account holds it, and it covers this one all the way');
-    const away = d() === null ? '' : ` · ${tlf('{0}% away', (d()! * 100).toFixed(1))}`;
+    const away = d() === null || chartPrefs().hide ? '' : ` · ${tlf('{0}% away', (d()! * 100).toFixed(1))}`;
     const guard = guarded() && d() !== null ? ` · ${tlf('Protected from liquidation: a guard stop {0}% before it, a warning at {1}%, action at {2}% (Settings › Trading › Protection)', protectPrefs().buffer, protectPrefs().warn, protectPrefs().act)}` : '';
     return how + away + guard;
   };
@@ -583,7 +583,7 @@ function Liq(props: { a: AccountRef; p: Position }) {
           </svg>
         </Show>
         {/* Cross margin the whole account covers all the way: no price liquidates it. */}
-        <span>{props.p.cross && !liq() ? <span class="om-noliq">∞</span> : `${props.p.liquidation || !liq() ? '' : '≈ '}${price(liq())}`}</span>
+        <span>{chartPrefs().hide ? liqPrice(liq()) : props.p.cross && !liq() ? <span class="om-noliq">∞</span> : `${props.p.liquidation || !liq() ? '' : '≈ '}${price(liq())}`}</span>
       </span>
     </td>
   );

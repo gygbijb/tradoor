@@ -382,7 +382,7 @@ function ChartLook() {
         </Line>
       </Group>
       <Group title="Privacy">
-        <Line title="Hide amounts" desc="Balances, sizes and P&L show as ★★★ on the chart and in the Trade and Positions panels: for a stream or a screenshot. Prices stay. The eye in those panels turns it on and off.">
+        <Line title="Hide amounts" desc="Balances, sizes and P&L show as ★★★ on the chart and in the Trade and Positions panels: for a stream or a screenshot. So does the liquidation price; other prices stay. The eye in those panels turns it on and off.">
           <Switch on={chartPrefs().hide} label={tl('Hide amounts')} onChange={(hide) => setChartPrefs({ hide })} />
         </Line>
       </Group>

@@ -38,7 +38,7 @@ import { Scaler } from '../trade/Scaler';
 import { ConditionsEditor, useConditions } from '../trade/Conditions';
 import { formatPrice } from '../lib/format';
 import { coinOfMarket, follow, leverage, openAccounts, order, pickAccount, pickedAccount, placeOf, runAlgo, spotMarket, spotOfMarket, spotRead, trade, turnedAway, unlock, whyUnread } from '../trade/client';
-import { coins, pct, price, rate, short, usd } from '../trade/format';
+import { coins, liqPrice, pct, price, rate, short, usd } from '../trade/format';
 import { fillEstimate } from '../trade/fill-estimate';
 import { countdown, fundingNow, type FundingNow } from '../trade/funding-now';
 import { Slider } from '../trade/Slider';
@@ -419,6 +419,7 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
     const lev = gear()?.leverage ?? 0;
     if (!(size() > 0) || !(lev > 0)) return '—';
     const at = orderLiq({ entry: refPrice(), size: size(), long, leverage: lev, maxLeverage: info()?.maxLeverage ?? 0, cross: gear()?.cross ?? true, free: freeFor(state(), coin()) });
+    if (chartPrefs().hide) return liqPrice(at);
     // A short's on a big cross account can come out at 1000× the price (46,711,900): as out of reach as a long's
     // fall past 0, and as wide as the box, so past ten times the price it is "none" too.
     if (at !== null && !long && at > refPrice() * 10) return tl('none');
@@ -947,7 +948,7 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
                 {usd(p().pnl, true)} ({pct(roeOf(a().venue, p()))})
               </span>
               <Show when={p().liquidation}>
-                <span class="dim">{tl('liq')} {price(p().liquidation)}</span>
+                <span class="dim">{tl('liq')} {liqPrice(p().liquidation)}</span>
               </Show>
               <Show when={!watching()}>
                 <span class="spacer" />

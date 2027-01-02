@@ -13,7 +13,7 @@ import { tl, tlf } from '../lib/i18n';
 import { toast } from '../lib/toasts';
 import { cancel, closePrefs, exits, flatten, notClosed, order, placeOf, trade } from './client';
 import { fromRight, litShare, shareOf } from './dialog-fit';
-import { coins, pct, price, usd } from './format';
+import { coins, liqPrice, pct, price, usd } from './format';
 import { inFull, unread } from './price-text';
 import { exitPnl, roiText, roiTyped } from './liq';
 import { pricesOf } from './names';
@@ -83,7 +83,7 @@ function Card(props: { title: string; at: Anchor; onClose: () => void; children:
 
 /** The position at a glance: how much, where it began, where it is, where it would be liquidated. */
 function Facts(props: { p: Position; mark: number; liq: number | null; dec: number }) {
-  const said = () => [`${props.p.size > 0 ? '' : '−'}${coins(props.p.size, props.dec)}`, price(props.p.entry), price(props.mark), props.liq ? price(props.liq) : '—'];
+  const said = () => [`${props.p.size > 0 ? '' : '−'}${coins(props.p.size, props.dec)}`, price(props.p.entry), price(props.mark), props.liq ? liqPrice(props.liq) : '—'];
   return (
     // Four long ones (a coin of eleven decimals, held in billions) go two by two: in one row they left the panel.
     <div class="om-dlg-facts num" classList={{ two: said().join('').length > 38 }}>

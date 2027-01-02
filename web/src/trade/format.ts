@@ -2,7 +2,7 @@
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
 /** Money, sizes and prices as the trading panels write them. With amounts hidden (the 👁 in the
- *  Trade and Positions panels), money, sizes and percentages read ★★★; prices stay. */
+ *  Trade and Positions panels), money, sizes, percentages and liquidation prices read ★★★; other prices stay. */
 import { chartPrefs } from './client';
 import { priceText } from './price-text';
 
@@ -29,6 +29,9 @@ export const coins = (v: number, decimals: number): string => (hidden() ? HIDDEN
 
 /** Six significant figures at most: the exchange's prices have five, a middle of the book one more, and its liquidation prices many. */
 export const price = (v: number | null | undefined): string => (v === null || v === undefined || !(v > 0) ? '—' : priceText(v));
+
+/** A liquidation price: it tells how much stands behind a position, so it hides with the amounts. */
+export const liqPrice = (v: number | null | undefined): string => (hidden() ? HIDDEN : price(v));
 
 export const pct = (v: number, signed = true): string => hidden() ? HIDDEN : `${v < 0 ? '−' : signed && v > 0 ? '+' : ''}${Math.abs(v * 100).toFixed(2)}%`;
 
