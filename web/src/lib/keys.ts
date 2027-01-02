@@ -58,6 +58,8 @@ export function resetKeys(): void {
   writePref('keys', '{}');
   setWheel({ ...DEFAULT_WHEEL });
   writePref('wheel', '{}');
+  setHolds({ ...DEFAULT_HOLDS });
+  writePref('holds', '{}');
 }
 
 /** What the wheel does with Ctrl or Alt held: scroll through time, zoom, or zoom time and prices together. */
@@ -73,6 +75,36 @@ export function setWheelWay(mod: 'ctrl' | 'alt', way: WheelWay): void {
   setWheel(next);
   writePref('wheel', JSON.stringify(next));
 }
+
+/** What a key held while drawing does: a strong magnet, or a line kept level or upright. */
+export type Hold = 'magnet' | 'straight';
+export type HoldKey = 'ctrl' | 'shift' | 'alt' | 'none';
+export const HOLD_KEYS: HoldKey[] = ['ctrl', 'shift', 'alt', 'none'];
+export const DEFAULT_HOLDS: Record<Hold, HoldKey> = { magnet: 'ctrl', straight: 'shift' };
+/** The saved keys, each one of its own: anything else is the keys they came with. */
+export function readHolds(raw: unknown): Record<Hold, HoldKey> {
+  const of = (what: Hold) => (HOLD_KEYS as unknown[]).includes((raw as Record<string, unknown> | null)?.[what]) ? ((raw as Record<Hold, HoldKey>)[what]) : DEFAULT_HOLDS[what];
+  const next = { magnet: of('magnet'), straight: of('straight') };
+  return next.magnet === next.straight && next.magnet !== 'none' ? { ...DEFAULT_HOLDS } : next;
+}
+/** One given the key the other has hands it its own. */
+export function withHold(was: Record<Hold, HoldKey>, what: Hold, key: HoldKey): Record<Hold, HoldKey> {
+  const other = what === 'magnet' ? 'straight' : 'magnet';
+  return { ...was, [what]: key, ...(key !== 'none' && was[other] === key && { [other]: was[what] }) };
+}
+const [holds, setHolds] = createSignal(readHolds(readJson('holds')));
+export { holds };
+export function setHold(what: Hold, key: HoldKey): void {
+  setHolds((was) => withHold(was, what, key));
+  writePref('holds', JSON.stringify(holds()));
+}
+/** Whether what a key does is asked for. Cmd is Ctrl, as on a Mac. */
+export function isHeld(what: Hold, e: Partial<Pick<KeyboardEvent, 'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey'>>, own = holds()): boolean {
+  const key = own[what];
+  return key === 'ctrl' ? !!(e.ctrlKey || e.metaKey) : key === 'shift' ? !!e.shiftKey : key === 'alt' && !!e.altKey;
+}
+/** Its key as printed, or '' with none. */
+export const holdLabel = (what: Hold): string => (holds()[what] === 'none' ? '' : NAMES[holds()[what]]!);
 
 type Press = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey'>;
 

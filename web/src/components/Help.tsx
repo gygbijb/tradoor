@@ -8,7 +8,7 @@
  */
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { tl, tlx } from '../lib/i18n';
-import { capsOf, keyFor } from '../lib/keys';
+import { capsOf, holdLabel, keyFor, type Hold } from '../lib/keys';
 import { tradeOn } from '../trade/present';
 import { Dialog } from './Dialog';
 import './help.css';
@@ -22,6 +22,8 @@ interface Row {
   letters?: { mod: string; list: string[] };
   /** What it is in lib/keys, whose keys the reader can change: shown as they are now. */
   acts?: string[];
+  /** A key held while drawing, the reader's to change too. */
+  hold?: Hold;
 }
 
 const k = (...combos: string[]): string[][] => combos.map((c) => c.split(' '));
@@ -77,8 +79,8 @@ const SECTIONS: { id: string; title: string; rows: Row[]; trading?: boolean }[] 
       { what: 'Hide or show the drawing tools', acts: ['rail'] },
       { what: 'Drawing tools on the left or the right', mouse: 'right-click them' },
       { what: 'Magnet: off, weak, strong', acts: ['magnet'] },
-      { what: 'Hold for a strong magnet while drawing', keys: k('Ctrl') },
-      { what: 'Keep a line level, or a trendline upright, while drawing or dragging it', keys: k('Shift') },
+      { what: 'Hold for a strong magnet while drawing', hold: 'magnet' },
+      { what: 'Keep a line level, or a trendline upright, while drawing or dragging it', hold: 'straight' },
       { what: 'Undo the last drawing change', keys: k('Ctrl Z') },
       { what: 'Redo', keys: k('Ctrl Shift Z', 'Ctrl Y') },
       { what: 'Cancel the tool, or deselect', keys: k('Esc') },
@@ -152,8 +154,8 @@ const SECTIONS: { id: string; title: string; rows: Row[]; trading?: boolean }[] 
 
 /** A row whose keys can be changed, with the ones it has now: letters on one modifier together, any others side by side. */
 function current(row: Row): Row {
-  if (!row.acts) return row;
-  const combos = row.acts.map((a) => capsOf(keyFor(a))).filter((c) => c.length);
+  if (!row.acts && !row.hold) return row;
+  const combos = (row.hold ? [[holdLabel(row.hold)].filter(Boolean)] : row.acts!.map((a) => capsOf(keyFor(a)))).filter((c) => c.length);
   const mod = combos[0]?.[0] ?? '';
   if (combos.length > 1 && combos.every((c) => c.length === 2 && c[0] === mod)) return { ...row, letters: { mod, list: combos.map((c) => c[1]!) } };
   return combos.length ? { ...row, keys: combos } : { ...row, mouse: 'Settings → Shortcuts' };

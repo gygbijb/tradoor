@@ -11,7 +11,7 @@ import { lazy } from '../lib/lazy';
 import { watchPixels } from '../lib/pixel-size';
 import type { SnapAct } from '../lib/capture';
 import { PartnerTurn } from '../components/PartnerTurn';
-import { chartPrefs, setChartPrefs, setFillFocus, positionsPanels, fillOnChart, ladderPress, pricePick, armedTool, chartControllers, chartView, setChartView, controllersChanged, covered, drawingsChanged, layersOpen, liveShapes, setLiveShapes, magnet, mobile, ready, setArmedTool, setControllersChanged, setDrawingsChanged, setLayersOpen, setMobileMenu, setOverlay, setShownPattern, setShownTrades, setStudyEditing, sharedRail, shownPattern, type ShownPattern, shownTrades, type ShownTrades, smoothZoom, studyEditing, ctrlHeld as magnetKey, magnetNow, setCtrlHeld, type ChartController } from '../app/ui';
+import { chartPrefs, setChartPrefs, setFillFocus, positionsPanels, fillOnChart, ladderPress, pricePick, armedTool, chartControllers, chartView, setChartView, controllersChanged, covered, drawingsChanged, layersOpen, liveShapes, setLiveShapes, magnet, mobile, ready, setArmedTool, setControllersChanged, setDrawingsChanged, setLayersOpen, setMobileMenu, setOverlay, setShownPattern, setShownTrades, setStudyEditing, sharedRail, shownPattern, type ShownPattern, shownTrades, type ShownTrades, smoothZoom, studyEditing, magnetHeld, magnetNow, setMagnetHeld, setStraightHeld, straightHeld, type ChartController } from '../app/ui';
 import { Brand } from '../components/Brand';
 import { DrawFavs, DrawingRail, favsOnChart, hintOf, pickTool } from './RailFrame';
 import { call, debugClient, heardAt, holdChart, lastPrice, releaseChart, send, type SlotHandlers } from '../engine/client';
@@ -67,7 +67,7 @@ import { serializeTpo, tpoValue } from '../lib/tpo-settings';
 import { isRatio, symbolOf, venueLabel } from '../lib/markets';
 import { publishStudies } from '../lib/chart-studies';
 import { alertState, createAlert, deleteAlert, digitsFor, editAlert, styleAlert, titleOf } from '../lib/alerts';
-import { keyLabel, wheelWays } from '../lib/keys';
+import { holdLabel, isHeld, keyLabel, wheelWays } from '../lib/keys';
 import { toast } from '../lib/toasts';
 import { ofMinutes, tfLabel, tfMs } from '../lib/timeframes';
 import { tfSay } from '../lib/timeframe-say';
@@ -206,6 +206,8 @@ function keepViewDefault(kind: ViewKind, raw: string | null): void {
   writePref(viewDefaultKey(kind), raw ?? '');
   setViewDefaults((d) => ({ ...d, [kind]: raw }));
 }
+/** The tools whose line a held key keeps level, or a trendline upright (the engine's `constrain`). */
+const STRAIGHT = ['trendline', 'path', 'fib', 'measure', 'channel'];
 /** A finger's way with any tool but the brush: the crosshair pinned by a tap, moved by sliding, a tap for each point. */
 const TOUCH_STEPS = 'Tap for the crosshair, slide anywhere to aim it, tap to place each point';
 
@@ -305,9 +307,9 @@ for (const type of ['pointerdown', 'pointermove', 'wheel', 'keydown', 'keyup', '
       touchedAt = Date.now();
       if (type === 'wheel') return;
       // A window left with it down has no keys: a blur says it is up.
-      const { ctrlKey = false, metaKey = false } = e as KeyboardEvent;
-      ctrlHeld = ctrlKey;
-      setCtrlHeld(ctrlKey || metaKey);
+      ctrlHeld = (e as KeyboardEvent).ctrlKey ?? false;
+      setMagnetHeld(isHeld('magnet', e as KeyboardEvent));
+      setStraightHeld(isHeld('straight', e as KeyboardEvent));
     },
     { capture: true, passive: true },
   );
@@ -1079,13 +1081,13 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   const pointer = (kind: PointerKind, e: MouseEvent) => {
     const p = local(e);
     const touch = 'pointerType' in e && (e as PointerEvent).pointerType === 'touch';
-    send({ t: 'pointer', id: sid, kind, x: p.x, y: p.y, button: e.button, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, touch });
-    pointed = kind !== 'leave' && !touch ? { x: p.x, y: p.y, shift: e.shiftKey } : null;
+    send({ t: 'pointer', id: sid, kind, x: p.x, y: p.y, button: e.button, shift: isHeld('straight', e), ctrl: isHeld('magnet', e), touch });
+    pointed = kind !== 'leave' && !touch ? p : null;
   };
   /** Where the mouse last moved to over this chart, while it is there. */
-  let pointed: { x: number; y: number; shift: boolean } | null = null;
-  // Ctrl pressed or let go with a tool in hand: the crosshair goes to the bar's price, or from it, without waiting for the mouse.
-  createEffect(on(magnetKey, (ctrl) => pointed && tool() && send({ t: 'pointer', id: sid, kind: 'move', button: 0, ...pointed, ctrl }), { defer: true }));
+  let pointed: { x: number; y: number } | null = null;
+  // A key held while drawing pressed or let go with a tool in hand: what is drawn follows at once, without waiting for the mouse.
+  createEffect(on([magnetHeld, straightHeld], ([ctrl, shift]) => pointed && tool() && send({ t: 'pointer', id: sid, kind: 'move', button: 0, ...pointed, shift, ctrl }), { defer: true }));
 
   // ---- hold: one finger kept still is the crosshair.
   // A press pans a phone's chart, so the crosshair cannot be what a press
@@ -2828,11 +2830,19 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
           </Show>
           <Show when={tool() !== '' || selected() !== null || drawError() || replayPicking()}>
             <div class="hint" classList={{ 'over-replay': replayOpen() && !(footprintOn() && props.panel.footprintStats === true) }}>
-              {replayPicking() ? tlf('{0} the bar to replay from: every bar after it is hidden{1}', mobile() ? tl('Tap') : tl('Click'), mobile() ? '' : ' · esc cancels') : tool() ? tl(mobile() && engineKind(tool()) !== 'brush' ? TOUCH_STEPS : (TOOL_STEPS[tool()] ?? '')) || hintOf()(tool()) : selected() !== null ? tl('Drawing selected · double-click for settings · Delete removes it, esc deselects') : ''}
-              <Show when={tool() && magnetNow() === 'strong'}>
-                <b class="held">
+              <span class="say">{replayPicking() ? tlf('{0} the bar to replay from: every bar after it is hidden{1}', mobile() ? tl('Tap') : tl('Click'), mobile() ? '' : ' · esc cancels') : tool() ? tl(mobile() && engineKind(tool()) !== 'brush' ? TOUCH_STEPS : (TOOL_STEPS[tool()] ?? '')) || hintOf()(tool()) : selected() !== null ? tl('Drawing selected · double-click for settings · Delete removes it, esc deselects') : ''}</span>
+              <Show when={tool() && (magnetNow() === 'strong' || (!mobile() && holdLabel('magnet') && !['brush', 'zoom'].includes(engineKind(tool()))))}>
+                <span class="hold" classList={{ held: magnetNow() === 'strong' }}>
+                  <Show when={!mobile() && magnet() !== 'strong' && holdLabel('magnet')}>{(key) => <kbd>{key()}</kbd>}</Show>
                   <Icon name="magnetStrong" size={13} /> {tl('Strong magnet')}
-                </b>
+                </span>
+              </Show>
+              <Show when={!mobile() && STRAIGHT.includes(engineKind(tool())) && holdLabel('straight')}>
+                {(key) => (
+                  <span class="hold" classList={{ held: straightHeld() }}>
+                    <kbd>{key()}</kbd> {tl('Straight line')}
+                  </span>
+                )}
               </Show>
               <Show when={drawError()}>{(err) => <span class="warn"> ▲ {err()}</span>}</Show>
             </div>

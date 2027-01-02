@@ -12,7 +12,7 @@
 import { createSignal, For, Show } from 'solid-js';
 import { pointerDrag } from '../lib/drag';
 import { useDismiss } from '../lib/dismiss';
-import { keyLabel, withKey } from '../lib/keys';
+import { holdLabel, keyLabel, withKey } from '../lib/keys';
 import { armedTool, chartControllers, chartView, cycleMagnet, layersOpen, magnet, magnetNow, setArmedTool, setChartView, setLayersOpen, type ChartController, type ChartView, type MagnetMode } from '../app/ui';
 import { Icon, type IconName } from '../lib/icons';
 import { targetChart } from '../workspace/store';
@@ -194,6 +194,13 @@ export const MAGNET_TIP: Record<MagnetMode, string> = {
   weak: 'Weak magnet (Alt+G) — anchors near a bar take its open, high, low or close; elsewhere a whole tick. Click for strong',
   strong: 'Strong magnet (Alt+G) — anchors always take the nearest open, high, low or close. Click to turn it off',
 };
+/** With no key to hold for a strong magnet. */
+const MAGNET_OFF = 'Magnet off (Alt+G) — click for a weak magnet';
+/** The magnet's tip, with the keys it has now. */
+const magnetTip = (): string => {
+  const held = holdLabel('magnet');
+  return withKey(magnet() === 'off' && !held ? tl(MAGNET_OFF) : tl(MAGNET_TIP[magnet()]).replace('Ctrl', held), 'magnet');
+};
 
 const moveRail = () => {
   setRailRight(!railRight());
@@ -261,7 +268,7 @@ export function Rail(props: { target: () => ChartController | undefined }) {
         <Icon name="star" fill={favsOnChart()} />
       </button>
       <hr />
-      <button class="magnet" classList={{ on: magnetNow() !== 'off', strong: magnetNow() === 'strong' }} data-tip={withKey(tl(MAGNET_TIP[magnet()]), 'magnet')} onClick={cycleMagnet}>
+      <button class="magnet" classList={{ on: magnetNow() !== 'off', strong: magnetNow() === 'strong' }} data-tip={magnetTip()} onClick={cycleMagnet}>
         <Icon name={magnetNow() === 'strong' ? 'magnetStrong' : 'magnet'} />
       </button>
       <ViewButton rail={rail} menu={LOCK_MENU} />

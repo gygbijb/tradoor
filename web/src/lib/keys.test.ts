@@ -3,7 +3,7 @@
 
 /// <reference lib="deno.ns" />
 import { assertEquals } from 'jsr:@std/assert@1';
-import { actionAt, actionOf, capsOf, keyFor, pressed, refusal } from './keys.ts';
+import { actionAt, actionOf, capsOf, DEFAULT_HOLDS, isHeld, keyFor, pressed, readHolds, refusal, withHold } from './keys.ts';
 
 const press = (code: string, mods = '', key = '') => ({ key, code, ctrlKey: mods.includes('c'), altKey: mods.includes('a'), shiftKey: mods.includes('s'), metaKey: mods.includes('m') });
 
@@ -41,4 +41,19 @@ Deno.test('typing, and keys the page or the browser keeps, are refused', () => {
   for (const k of ['KeyD', 'shift+KeyD', 'Enter']) assertEquals(refusal(k), 'plain');
   for (const k of ['ctrl+KeyZ', 'meta+KeyS', 'ctrl+shift+KeyT', 'alt+Digit1', 'F5', 'ctrl+Digit3']) assertEquals(refusal(k), 'fixed');
   for (const k of ['alt+KeyD', 'F2', 'ctrl+shift+KeyD', 'ctrl+alt+Digit1']) assertEquals(refusal(k), null);
+});
+
+Deno.test('the keys held while drawing can be changed, and never share one', () => {
+  assertEquals(isHeld('magnet', press('', 'c')), true);
+  assertEquals(isHeld('magnet', press('', 'm')), true);
+  assertEquals(isHeld('straight', press('', 'c')), false);
+  // A window left has no keys: nothing is held.
+  assertEquals(isHeld('straight', {}), false);
+  const swapped = withHold(DEFAULT_HOLDS, 'magnet', 'shift');
+  assertEquals(swapped, { magnet: 'shift', straight: 'ctrl' });
+  assertEquals(isHeld('magnet', press('', 's'), swapped), true);
+  const off = withHold(withHold(DEFAULT_HOLDS, 'magnet', 'none'), 'straight', 'none');
+  assertEquals([isHeld('magnet', press('', 'csam'), off), isHeld('straight', press('', 'csam'), off)], [false, false]);
+  assertEquals(readHolds({ magnet: 'alt' }), { magnet: 'alt', straight: 'shift' });
+  for (const bad of [null, 'x', { magnet: 'tab' }, { magnet: 'shift' }]) assertEquals(readHolds(bad), DEFAULT_HOLDS);
 });
