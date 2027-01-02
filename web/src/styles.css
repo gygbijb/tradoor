@@ -499,10 +499,14 @@ input.box:focus { border-color: var(--primary); outline: 0; }
 .dialog.settings { max-width: 760px; height: min(600px, 86vh); }
 .dialog.settings > header.grab { cursor: move; user-select: none; touch-action: none; }
 .set { display: grid; grid-template-columns: 150px minmax(0, 1fr); flex: 1; min-height: 0; }
-.set-nav { display: flex; flex-direction: column; gap: 2px; padding: 10px 6px; border-right: 1px solid var(--border); background: var(--surface-2); }
+.set-nav { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; padding: 10px 6px; border-right: 1px solid var(--border); background: var(--surface-2); }
+.set-nav > * { flex: none; }
 .set-nav button { display: flex; align-items: center; gap: 9px; padding: 7px 10px; font-size: .75rem; color: var(--muted); text-align: left; }
 .set-nav button:hover { color: var(--text); background: var(--surface-3); }
 .set-nav button.on { color: var(--primary); background: color-mix(in oklab, var(--primary) 9%, transparent); box-shadow: inset 2px 0 0 var(--primary); }
+.set-links { display: flex; flex-direction: column; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border); }
+.set-links a { padding: 6px 10px; color: var(--dim); font-size: .6875rem; text-decoration: none; }
+.set-links a:hover { color: var(--primary); }
 .set-body { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow-y: auto; padding: 16px 18px 18px; font-size: .6875rem; }
 .set-body h2 { margin: 0; font-size: .875rem; font-weight: 600; color: var(--text); }
 .set-body .lead { margin: -4px 0 4px; line-height: 1.55; color: var(--dim); }
@@ -584,6 +588,7 @@ input.box:focus { border-color: var(--primary); outline: 0; }
   .set { display: flex; flex-direction: column; }
   .set-body { flex: 1; min-width: 0; overflow-x: hidden; }
   .set-nav { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(70px, 1fr)); gap: 0; padding: 0; border-right: 0; border-bottom: 1px solid var(--border); }
+  .set-links { display: none; }
   .set-nav button:has(.short) .full { display: none; }
   .set-nav button .short { display: inline; }
   .set-nav button span { max-width: 100%; overflow-wrap: anywhere; line-height: 1.35; text-box: normal; }

@@ -1532,6 +1532,12 @@ export function Settings(props: { onClose(): void }) {
                 </button>
               )}
             </For>
+            {/* The site's own pages, at the foot. A phone has them in its menu (MobileShell). */}
+            <div class="set-links">
+              <a href="/community.html" target="_blank" rel="noopener">{tl('Community scripts')}</a>
+              <a href="/doc.html" target="_blank" rel="noopener">{tl('Docs')}</a>
+              <a href="/terms.html" target="_blank" rel="noopener">{tl('Terms of Service')}</a>
+            </div>
           </nav>
           <div class="set-body">
             <Show when={section() === 'account'}>
