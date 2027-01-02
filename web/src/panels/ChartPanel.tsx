@@ -864,7 +864,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   // A press the engine has not yet said what is under (its last read-out is of somewhere else: a pointer that
   // jumped there, or came fast): held while it is asked, then sent again as it was, with what the pointer did
   // meanwhile. Pressed straight away, an order's tag was a pan, and the order stayed (2026-12-20 stress test).
-  let held_: { e: PointerEvent; move: PointerEvent | null; up: PointerEvent | null } | null = null;
+  let held_: { e: PointerEvent; move: PointerEvent | null; up: PointerEvent | null; after: PointerEvent | null } | null = null;
   let resending = false;
   /** Held for the box; a pointer already gone (a pen lifted before a held press went on) throws, and is let be. */
   const holdPointer = (id: number) => {
@@ -888,6 +888,8 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
       again('pointerdown', h.e);
       if (h.move) again('pointermove', h.move);
       if (h.up) again('pointerup', h.up);
+      // Moved on since it was let go: where the pointer is now comes last.
+      if (h.after) again('pointermove', h.after);
     } finally {
       resending = false;
     }
@@ -905,7 +907,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
     // Only on the plot, where lines are: the scales and their drags are the engine's own.
     if (axisX() > 0 && (at.x < plotLeft() || at.x >= plotRight())) return false;
     if (c && Math.abs(c.y - at.y) < 3) return false;
-    const mine = { e, move: null, up: null };
+    const mine = { e, move: null, up: null, after: null };
     held_ = mine;
     holdPointer(e.pointerId);
     pointer('move', e);
@@ -2590,7 +2592,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
             pointer('down', e);
           }}
           onPointerMove={(e) => {
-            if (held_ && e.pointerType !== 'touch') return void (held_.move = e);
+            if (held_ && e.pointerType !== 'touch') return void (held_[held_.up ? 'after' : 'move'] = e);
             setPointerX(local(e).x);
             if (e.pointerType !== 'touch') {
               setFingered(false);

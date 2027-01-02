@@ -932,7 +932,7 @@ pub struct Chart {
     shift: bool,
     /// Where drawing anchors are pulled: nowhere, a bar's price when near it, or always.
     magnet: Magnet,
-    /// Ctrl held: a strong magnet for as long as it is, whichever is chosen.
+    /// Ctrl held: a strong magnet for as long as it is while drawing, whichever is chosen.
     ctrl: bool,
     /// The press under way is a finger's, not a mouse's.
     touch_input: bool,
@@ -2322,9 +2322,10 @@ impl Chart {
         self.pinned &= touch;
     }
 
-    /// The magnet in force: the chosen one, or a strong one while Ctrl is held.
+    /// The magnet in force: the chosen one, or a strong one while Ctrl is held with a tool in hand or a
+    /// drawing's point under the pointer. With neither, Ctrl is the wheel's: the crosshair stays where it is.
     fn magnet_now(&self) -> Magnet {
-        if self.ctrl { Magnet::Strong } else { self.magnet }
+        if self.ctrl && (self.tool.is_some() || matches!(self.drag, Drag::Anchor { .. })) { Magnet::Strong } else { self.magnet }
     }
 
     pub fn set_magnet(&mut self, magnet: Magnet) {
@@ -6411,7 +6412,8 @@ impl Chart {
     /// Returns whether the wheel was used, so the page knows not to scroll.
     /// `pin`: zoom about the pointer even while the newest bar is on screen.
     pub fn wheel(&mut self, x: f32, y: f32, dx: f32, dy: f32, pin: bool) -> bool {
-        if self.tool.is_some() {
+        // A stroke or a drag under way keeps the chart still under it.
+        if self.tool.is_some() && !matches!(self.drag, Drag::None) {
             return false;
         }
         self.span = None;
@@ -6444,6 +6446,10 @@ impl Chart {
         };
         if used {
             self.touch();
+            // The line being drawn ends at the pointer still, on the bar now under it.
+            if self.tool.is_some() {
+                self.pointer_move(x, y);
+            }
         }
         used
     }
@@ -10312,9 +10318,12 @@ mod tests {
         for chosen in [Magnet::Weak, Magnet::Off] {
             c.set_magnet(chosen);
             c.set_ctrl(true);
+            assert_ne!(c.point_at(x, far_y).unwrap().price, bar.high, "nothing in hand: Ctrl is the wheel's");
+            c.set_tool(Some(DrawingKind::Trendline));
             assert_eq!(c.point_at(x, far_y).unwrap().price, bar.high, "strong under Ctrl");
             c.set_ctrl(false);
             assert_ne!(c.point_at(x, far_y).unwrap().price, bar.high, "and let go with it");
+            c.set_tool(None);
         }
         assert_ne!(c.point_at(x, y_close + 3.0).unwrap().price, bar.close);
 
@@ -10332,6 +10341,24 @@ mod tests {
         assert!(tag(&mut c, near_high), "weak: on the high three pixels off");
         c.set_magnet(Magnet::Off);
         assert!(!tag(&mut c, near_high), "off: where the pointer is");
+    }
+
+    #[test]
+    fn the_wheel_moves_the_chart_under_a_line_being_drawn() {
+        let mut c = chart();
+        let _ = c.render(0);
+        c.set_tool(Some(DrawingKind::Trendline));
+        c.pointer_move(200.0, 200.0);
+        c.pointer_down(200.0, 200.0, 0);
+        assert!(!c.wheel(200.0, 200.0, 60.0, 0.0, false), "not while it is pressed");
+        c.pointer_up(200.0, 200.0);
+        c.pointer_move(400.0, 250.0);
+        let (first, was) = (c.placed[0], c.draft.as_ref().unwrap().points[1]);
+        assert!(c.wheel(400.0, 250.0, -120.0, 0.0, false));
+        let now = c.draft.as_ref().unwrap().points.clone();
+        assert_eq!((c.placed[0], now[0]), (first, first), "its first point stays on its bar");
+        assert!(now[1].time < was.time, "its end is on the bar the chart brought under the pointer");
+        assert_eq!(Some(now[1].time), c.anchor_at(400.0, 250.0).map(|a| a.time));
     }
 
     #[test]

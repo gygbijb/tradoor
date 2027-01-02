@@ -419,7 +419,7 @@ export type ToWorker =
   | { t: 'mini'; strip: number; id: string | null; url: string; port?: MessagePort; gone?: true }
   /** The minimap moved: the right edge to `to` at the zoom it is at, or, with `from`, those bars filling the plot. Older bars are read for it. */
   | { t: 'go'; id: string; to: number; from?: number; url?: string }
-  /** `shift`: held, so lines being drawn stay level. `ctrl` (or Cmd): a strong magnet while held. */
+  /** `shift`: held, so lines being drawn stay level. `ctrl` (or Cmd): a strong magnet while held, as something is drawn. */
   | { t: 'pointer'; id: string; kind: PointerKind; x: number; y: number; button: number; shift?: boolean; ctrl?: boolean; touch?: boolean }
   /** `all`: Alt+Shift held, every chart takes the zoom. `pin`: Alt held, the zoom is about the pointer. */
   | { t: 'wheel'; id: string; x: number; y: number; dx: number; dy: number; all?: boolean; pin?: boolean }
