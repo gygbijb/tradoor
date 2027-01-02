@@ -40,6 +40,7 @@ import { fillFocus, idle, mobile, setFillOnChart, setPositionsPanels, TRAINING_C
 import { tl, tlf, tlx } from '../lib/i18n';
 import { EXCHANGES, ExchangeLogo, exchangeOfVenue } from '../lib/exchanges';
 import { Owner } from '../trade/owner';
+import { returnOf, roeOf, roiMargin } from '../trade/roi';
 import { fillNames, moveOf, roundTrips, type Trip } from '../trade/round-trips';
 import { keptReads } from '../trade/kept-reads';
 import { keepItems } from '../trade/settle';
@@ -651,7 +652,7 @@ function PositionRow(props: { a: AccountRef; p: Position; many: boolean }) {
     return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
   };
   /** What the position makes or loses closed at a price, after the taker fee (Hyperliquid's base tier). */
-  const at = (px: number) => exitPnl({ entry: p().entry, size: p().size, margin: p().margin, price: px, fee: feeOf(a()).taker });
+  const at = (px: number) => exitPnl({ entry: p().entry, size: p().size, margin: roiMargin(a().venue, p()), price: px, fee: feeOf(a()).taker });
   /** The mark on the side the position gains (true) or loses (false); null at the entry or unknown. */
   /** The book's middle; with no book followed, the mark the exchange valued the position at (from its PnL). */
   // Worked again only when the fills or the position change, not on every price.
@@ -726,7 +727,7 @@ function PositionRow(props: { a: AccountRef; p: Position; many: boolean }) {
       </td>
       <td class="num om-pnl" classList={{ bull: p().pnl > 0, bear: p().pnl < 0 }}>
         <span>
-          <b>{usd(p().pnl, true)}</b> ({pct(p().roe)})
+          <b>{usd(p().pnl, true)}</b> ({pct(roeOf(a().venue, p()))})
         </span>
       </td>
       <td class="num" data-l={tl('Realized PnL')} classList={{ bull: real().total >= 0.005, bear: real().total <= -0.005 }} data-tip={realTip()}>
@@ -774,7 +775,7 @@ function PositionRow(props: { a: AccountRef; p: Position; many: boolean }) {
         </button>
         <Show when={card()}>
           <Portal>
-            <PnlCard shot={{ coin: p().coin, long: p().size > 0, leverage: p().leverage || null, pct: p().roe, pnl: p().pnl, entry: p().entry, last: markNow(), closed: false, venue: a().venue, opened: real().opened }} market={() => ownMarket(a(), p().coin)} onClose={() => setCard(false)} />
+            <PnlCard shot={{ coin: p().coin, long: p().size > 0, leverage: p().leverage || null, pct: roeOf(a().venue, p()), pnl: p().pnl, entry: p().entry, last: markNow(), closed: false, venue: a().venue, opened: real().opened }} market={() => ownMarket(a(), p().coin)} onClose={() => setCard(false)} />
           </Portal>
         </Show>
         <Show when={trading()}>
@@ -988,7 +989,7 @@ const levOf = (a: AccountRef, coin: string): number | null => trade.states()[a.i
 /** A trade closed, as the share card shows it: its return on the margin where the leverage is known, else its price's move. */
 function tripShot(a: AccountRef, t: { coin: string; long: boolean; entry: number; exit: number; pnl: number; closed: number; opened?: number }): Shot {
   const lev = levOf(a, t.coin);
-  return { coin: t.coin, long: t.long, leverage: lev, pct: moveOf(t) * (lev ?? 1), pnl: t.pnl, entry: t.entry, last: t.exit, closed: true, venue: a.venue, at: t.closed, opened: t.opened };
+  return { coin: t.coin, long: t.long, leverage: lev, pct: lev ? returnOf(a.venue, t, lev) : moveOf(t), pnl: t.pnl, entry: t.entry, last: t.exit, closed: true, venue: a.venue, at: t.closed, opened: t.opened };
 }
 
 /** A fill's closed PnL, shared: the trade it closed, its entry worked from what it made. */

@@ -35,6 +35,7 @@ import { isGuard } from './protect';
 import { markedFills, positionFills } from './position-fills';
 import { coins, pct, price, usd } from './format';
 import { heldDecimals, isExit, SPOT_QUOTE, spotPair, VENUE_INFO, VENUE_LIST, type AccountRef, type AlgoState, type Fill } from './protocol';
+import { roeOf, roiMargin } from './roi';
 
 type Shape = ShownTrades['parts'][number];
 
@@ -449,8 +450,8 @@ function shapesOf(
     // The mark, from what the position is up or down: the account's own exchange's price, not the chart's.
     const mark = p.entry + p.pnl / p.size;
     // Only what matters at a glance: the side, the size, how it stands. The price is on the axis.
-    const how = hide ? HIDDEN : `${coins(p.size, dec)} · ${usd(p.pnl, true)} (${pct(p.roe)})`;
-    out.push(handle(entryLine(p.entry, `${p.size > 0 ? '▲ LONG' : '▼ SHORT'} ${how}${c.who}`, tone), { live: 'entry', account: a.id, coin, mark, long: p.size > 0 ? 1 : 0, entry: p.entry, size: p.size, margin: p.margin }));
+    const how = hide ? HIDDEN : `${coins(p.size, dec)} · ${usd(p.pnl, true)} (${pct(roeOf(a.venue, p))})`;
+    out.push(handle(entryLine(p.entry, `${p.size > 0 ? '▲ LONG' : '▼ SHORT'} ${how}${c.who}`, tone), { live: 'entry', account: a.id, coin, mark, long: p.size > 0 ? 1 : 0, entry: p.entry, size: p.size, margin: roiMargin(a.venue, p) }));
     const liq = liqOf(a, p);
     // Where it is anywhere near: a line far off the chart only squeezes its scale.
     if (liq && liq > 0 && Math.abs(liq - p.entry) / p.entry < 0.5) out.push(level(liq, `Liq.${p.liquidation ? '' : ' est.'}${c.who}`, c.warn, 'dashed'));
@@ -485,7 +486,7 @@ function shapesOf(
     const side = l.buy ? 'sell' : 'buy';
     const shape = of_ ? level(l.at, `${l.name} · ${of_} ${side}${of_ > 1 ? 's' : ''} ${amt(l.size)}${c.who}`, l.tone, 'dashed') : level(l.at, `${l.name}${part} ${amt(l.size)}${l.oids.length > 1 ? ` ×${l.oids.length}` : ''}${c.who}`, l.tone, 'dashed');
     // A closing order knows its position: dragged, it says what the position makes or loses where it is.
-    const of: Record<string, string | number> = l.exit && p ? { exit: l.tp ? 'tp' : 'sl', entry: p.entry, size: p.size, margin: p.margin, long: p.size > 0 ? 1 : 0 } : {};
+    const of: Record<string, string | number> = l.exit && p ? { exit: l.tp ? 'tp' : 'sl', entry: p.entry, size: p.size, margin: roiMargin(a.venue, p), long: p.size > 0 ? 1 : 0 } : {};
     // A TP or SL: a lighter tag like the position's, at the same end, its line from the tag's point.
     const tag = l.exit && (l.name === 'TP' || l.name === 'SL') ? { ...shape, style: { ...shape.style, labelRight: false, compact: true, faint: true, textColor: legible(l.tone, over(l.tone, 56, c.ground), WORDS) } } : null;
     // A buy or sell resting: a tag of its colour at the end Settings gives the position's, stacked clear of its neighbours and

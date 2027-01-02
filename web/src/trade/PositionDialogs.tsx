@@ -18,6 +18,7 @@ import { inFull, unread } from './price-text';
 import { exitPnl, roiText, roiTyped } from './liq';
 import { pricesOf } from './names';
 import { baseOf, feeOf, isExit, LEFT, type AccountRef, type OpenOrder, type Position } from './protocol';
+import { roiMargin } from './roi';
 import { Slider } from './Slider';
 
 /** A closing order's fee, as a fraction of what it closes, taker or maker. */
@@ -146,7 +147,7 @@ export function TpslDialog(props: { a: AccountRef; p: Position; mark: number; li
   const shown = () => (part() ? Math.min(size(), n(qty())) : size());
   const signed = () => (p().size > 0 ? shown() : -shown());
   /** The margin behind what is closed: the position's, in proportion. */
-  const margin = () => (size() > 0 ? (p().margin * shown()) / size() : 0);
+  const margin = () => (size() > 0 ? (roiMargin(props.a.venue, p()) * shown()) / size() : 0);
   // ROI on the margin, before fees, and back: the price a ROI comes to.
   const roiAt = (px: number) => (margin() > 0 ? ((px - p().entry) * signed()) / margin() : 0);
   const priceAt = (roi: number) => (shown() > 0 ? p().entry + (roi * margin()) / signed() : 0);
@@ -291,7 +292,7 @@ export function TpslDialog(props: { a: AccountRef; p: Position; mark: number; li
             </p>
             <For each={partials(s.tp)}>
               {(o) => {
-                const e = () => exitPnl({ entry: p().entry, size: p().size > 0 ? o.size : -o.size, margin: (p().margin * o.size) / size(), price: o.trigger ?? 0, fee: rateOf(props.a) });
+                const e = () => exitPnl({ entry: p().entry, size: p().size > 0 ? o.size : -o.size, margin: (roiMargin(props.a.venue, p()) * o.size) / size(), price: o.trigger ?? 0, fee: rateOf(props.a) });
                 return (
                   <span class="om-dlg-part num">
                     {tl('Partial')} {Math.round((o.size / size()) * 100)}% · {coins(o.size, props.dec)} {baseOf(p().coin)} · {price(o.trigger)}{' '}
@@ -333,7 +334,7 @@ export function CloseDialog(props: { a: AccountRef; p: Position; mark: number; l
   const [busy, setBusy] = createSignal(false);
   const shown = () => Math.min(size(), n(qty()));
   const at = () => (limit() ? n(px()) : props.mark);
-  const e = () => exitPnl({ entry: p().entry, size: p().size > 0 ? shown() : -shown(), margin: size() > 0 ? (p().margin * shown()) / size() : 0, price: at(), fee: rateOf(props.a, limit()) });
+  const e = () => exitPnl({ entry: p().entry, size: p().size > 0 ? shown() : -shown(), margin: size() > 0 ? (roiMargin(props.a.venue, p()) * shown()) / size() : 0, price: at(), fee: rateOf(props.a, limit()) });
   const all = () => shown() >= size() - 10 ** -props.dec / 2;
   const go = async () => {
     setBusy(true);

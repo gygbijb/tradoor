@@ -21,6 +21,7 @@ import { setDraft, type DraftLine } from '../trade/chart-live';
 import { pickPrice, pricePick, setOverlay, setPricePick, setSettingsSection } from '../app/ui';
 import { Amount } from '../trade/Amount';
 import { inFull, unread } from '../trade/price-text';
+import { roeOf } from '../trade/roi';
 import { OrderBoxes } from '../trade/OrderBoxes';
 import { boxFits, boxStop, boxWorth, limitFill, type BoxOn, type OrderBox } from '../trade/order-boxes';
 import { createEffect, createMemo, createSignal, For, lazy, on, onCleanup, onMount, Show, untrack } from 'solid-js';
@@ -943,7 +944,7 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
             <div class="om-pos num">
               <span classList={{ bull: p().size > 0, bear: p().size < 0 }}>{p().size > 0 ? tl('Long') : tl('Short')}</span> {coins(p().size, dec())} @ {price(p().entry)}
               <span classList={{ bull: p().pnl > 0, bear: p().pnl < 0 }}>
-                {usd(p().pnl, true)} ({pct(p().roe)})
+                {usd(p().pnl, true)} ({pct(roeOf(a().venue, p()))})
               </span>
               <Show when={p().liquidation}>
                 <span class="dim">{tl('liq')} {price(p().liquidation)}</span>
