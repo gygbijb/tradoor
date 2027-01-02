@@ -14,7 +14,7 @@ import { Portal } from 'solid-js/web';
 import { formatClock, formatDateTime } from '../lib/timezone';
 import { readJson, writePref } from '../lib/prefs';
 import { toast } from '../lib/toasts';
-import { cancel, closePrefs, liqOf, flatten, fundingHistory, history, isRead, mmrFor, notClosed, openAccounts, order, placeOf, protectPrefs, reverse, trade, whyUnread } from '../trade/client';
+import { cancel, chartPrefs, closePrefs, liqOf, flatten, fundingHistory, history, isRead, mmrFor, notClosed, openAccounts, order, placeOf, protectPrefs, reverse, setChartPrefs, trade, whyUnread } from '../trade/client';
 import { distance, exitPnl, markOf } from '../trade/liq';
 import { MMR_BAD, MMR_WARN, mmrText } from '../trade/mmr';
 import { waitingExits } from '../trade/waiting-exits';
@@ -291,6 +291,12 @@ export default function PositionsPanel(props: { panel: PositionsPanelState; extr
       </Show>
       <Show when={trade.accounts().length && !training}>
         <AccountPicker all value={chosen()} onPick={pick} />
+      </Show>
+      {/* A phone has no top bar for the eye (TradeTop): it stands here, beside the kill switch. */}
+      <Show when={mobile() && trade.accounts().length}>
+        <button class="tb om-eye" classList={{ hiding: chartPrefs().hide }} aria-pressed={chartPrefs().hide} aria-label={tl('Hide amounts')} onClick={() => setChartPrefs({ hide: !chartPrefs().hide })}>
+          <Icon name={chartPrefs().hide ? 'eyeOff' : 'eye'} size={18} />
+        </button>
       </Show>
       <Show when={killable()}>
         <button class="tb om-kill" data-tip={chosen() ? "Cancel this account's orders and close its positions at the market" : 'Cancel every order and close every position, in every account that trades'} onClick={() => setConfirm(true)}>

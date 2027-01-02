@@ -528,6 +528,13 @@ export function MobileShell() {
           <button onClick={overlay('settings')}>{tl('Settings')}</button>
           <button onClick={overlay('help')}>{tl('Shortcuts')}</button>
           <hr />
+          <a href="/community.html" target="_blank" rel="noopener">
+            {tl('Community')}
+          </a>
+          <a href="/doc.html" target="_blank" rel="noopener">
+            {tl('Docs')}
+          </a>
+          <hr />
           <button class="ref-item" onClick={overlay('referrals')}>
             <Icon name="gift" size={15} />
             <span class="grow">{tl('Support tradoor')}</span>
