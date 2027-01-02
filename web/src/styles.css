@@ -1414,8 +1414,11 @@ table.venues tr.off td { color: var(--dim); }
 .dinput:focus { border-color: var(--primary); outline: 0; }
 .dinput:disabled { color: var(--dim); }
 .dtext { width: 100%; min-height: 60px; padding: 6px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; font-size: .75rem; resize: vertical; box-sizing: border-box; }
-.dfaces { display: inline-flex; gap: 2px; }
-.dfaces .dbtn { width: 28px; padding: 0; font-weight: 700; }
+/* The colour, the size and B, I, U stand in one line. */
+.dctl:has(> .dfaces) { flex-wrap: nowrap; }
+.dctl:has(> .dfaces) .dinput { width: 62px; }
+.dfaces { display: inline-flex; flex: none; gap: 2px; }
+.dfaces .dbtn { width: 26px; height: 26px; padding: 0; font-weight: 700; }
 .dfaces .fI { font-style: italic; }
 .dfaces .fU { text-decoration: underline; text-underline-offset: 2px; }
 /* Typed into unseen: the chart draws the words in their shape. */
