@@ -38,7 +38,7 @@ const PATHS = {
   avprofile: 'M20 3v18M20 5h-6M20 9h-11M20 13h-16M20 17h-8M20 21h-4M4 4v4',
   comment: 'M4 4h16v11H9l-5 4z',
   daterange: 'M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4M3 5v14M21 5v14',
-  marker: 'M4 20l10-10M10 6h8v8zM6 20l-2-2',
+  marker: 'M4 20 12.1 7.7 9.6 6.4 20 4 17.6 14.4 16.3 11.9z',
   markup: 'M12 3l7 8h-4v9h-6v-9H5z',
   markdown: 'M12 21l7-8h-4V4H9v9H5z',
   pricelabel: 'M3 6h18v10h-7l-2 4-2-4H3z',

@@ -1359,6 +1359,25 @@ pub(crate) fn fill_arrow(frame: &mut Frame, x: f32, y: f32, s: f32, color: Color
     frame.smooth_line(x, y + 6.0 * s, x, y + 16.0 * s, 1.5, color);
 }
 
+/// How large an arrow marker's head is beside its length, before its width is counted, and the most it is in pixels.
+const MARKER_HEAD: (f32, f32) = (0.22, 110.0);
+
+/// An arrow marker from `a` to its tip `b`: thin at its start and widening to the head, which grows with its length,
+/// its barbs swept back. Round from the start's one side: start, neck, barb, then the other side's back.
+fn marker(a: (f32, f32), b: (f32, f32), width: Option<f32>) -> Option<[(f32, f32); 6]> {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let len = dx.hypot(dy);
+    if len <= 1.0 {
+        return None;
+    }
+    let width = width.unwrap_or(1.5);
+    let head = ((len * MARKER_HEAD.0).min(MARKER_HEAD.1) * (0.7 + width * 0.2)).max(10.0 + width * 2.0).min(len * 0.6);
+    let (ux, uy) = (dx / len, dy / len);
+    let at = |back: f32, side: f32| (b.0 - ux * back - uy * side, b.1 - uy * back + ux * side);
+    let (neck, barb) = ((head * 0.91, head * 0.33), (head, head * 0.62));
+    Some([at(len, 0.5), at(neck.0, neck.1), at(barb.0, barb.1), at(barb.0, -barb.1), at(neck.0, -neck.1), at(len, -0.5)])
+}
+
 fn stroke(frame: &mut Frame, a: (f32, f32), b: (f32, f32), width: f32, color: Color, dash: Dash) {
     match dash {
         Dash::Dashed => frame.smooth_dashed_line(a.0, a.1, b.0, b.1, width, color, 6.0, 4.0),
@@ -1966,19 +1985,10 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
             }
         }
         (DrawingKind::Marker, Some(b), _) => {
-            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-            let len = dx.hypot(dy);
-            if len > 1.0 {
-                let (ux, uy) = (dx / len, dy / len);
-                let head = (10.0 + width * 2.0).min(len);
-                let half = 2.0 + width;
-                let base = (b.0 - ux * head, b.1 - uy * head);
-                let (nx, ny) = (-uy, ux);
-                let q = |p: (f32, f32), w: f32| ((p.0 + nx * w, p.1 + ny * w), (p.0 - nx * w, p.1 - ny * w));
-                let ((a1, a2), (b1, b2), (h1, h2)) = (q(a, half), q(base, half), q(base, head * 0.6));
-                frame.triangle(a1, a2, b1, color);
-                frame.triangle(b1, a2, b2, color);
-                frame.triangle(b, h1, h2, color);
+            if let Some([t1, n1, h1, h2, n2, t2]) = marker(a, b, style.width) {
+                for [p, q, r] in [[t1, t2, n1], [n1, t2, n2], [b, h1, n1], [b, n1, n2], [b, n2, h2]] {
+                    frame.triangle(p, q, r, color);
+                }
             }
         }
         (DrawingKind::PriceNote | DrawingKind::Callout, Some(b), _) => {
@@ -2454,9 +2464,16 @@ pub fn distance(d: &Placed<'_>, cursor: (f32, f32), plot: Rect) -> f32 {
             };
             (nearest(&[(d.points[0].0 + x, d.points[0].1 + y)], cursor) - reach).max(0.0)
         }
-        DrawingKind::Marker | DrawingKind::PriceNote | DrawingKind::Callout if d.points.len() >= 2 => {
+        // Picked up anywhere on it: its body is wide.
+        DrawingKind::Marker if d.points.len() >= 2 => {
             let (a, b) = (d.points[0], d.points[1]);
-            let tag = if kind == DrawingKind::Marker { f32::INFINITY } else { (nearest(&[b], cursor) - 16.0).max(0.0) };
+            let line = distance_to_segment(cursor, a, b);
+            let Some([t1, n1, h1, h2, n2, t2]) = marker(a, b, style.width) else { return line };
+            if [[t1, n1, n2, t2], [b, h1, h2, b]].iter().any(|p| inside_convex(p, cursor)) { 0.0 } else { line }
+        }
+        DrawingKind::PriceNote | DrawingKind::Callout if d.points.len() >= 2 => {
+            let (a, b) = (d.points[0], d.points[1]);
+            let tag = (nearest(&[b], cursor) - 16.0).max(0.0);
             distance_to_segment(cursor, a, b).min(tag)
         }
         // A level over part of the plot is not there to pick up beside it.
@@ -2473,6 +2490,20 @@ pub fn distance(d: &Placed<'_>, cursor: (f32, f32), plot: Rect) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_arrow_marker_widens_to_a_head_that_grows_with_it() {
+        let wide = |p: (f32, f32), q: (f32, f32)| (p.0 - q.0).hypot(p.1 - q.1);
+        let of = |len: f32, width| marker((0.0, 0.0), (len, 0.0), width).unwrap();
+        let [t1, n1, h1, h2, n2, t2] = of(400.0, None);
+        assert!(wide(t1, t2) <= 1.0 && wide(n1, n2) > 40.0 && wide(h1, h2) > wide(n1, n2) * 1.5, "thin, wide, wider");
+        assert!(h1.0 < n1.0 && h1.0 == h2.0, "the barbs are swept back past the neck");
+        let head = |len, width| { let [_, _, h1, h2, ..] = of(len, width); wide(h1, h2) };
+        assert!(head(100.0, None) < head(400.0, None) && head(400.0, None) < head(400.0, Some(4.0)), "larger when longer, or thicker");
+        assert_eq!(head(2_000.0, None), head(3_000.0, None), "to a limit");
+        assert!(of(8.0, Some(4.0))[2].0 > 0.0, "a short one's head is not longer than it");
+        assert_eq!(marker((5.0, 5.0), (5.0, 5.0), None), None);
+    }
 
     #[test]
     fn a_scripts_drawing_kinds_are_the_charts() {
