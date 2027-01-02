@@ -516,25 +516,24 @@ pub struct FibStyle {
     /// Where the level labels sit: 0 left, 1 centre, 2 right; 0 above the line, 1 on it, 2 below.
     pub label_h: u8,
     pub label_v: u8,
-    /// The drawing's text, and where it sits in the fib: across, then 0 top, 1 middle, 2 bottom.
+    /// Whether the drawing's text shows.
     pub text: bool,
-    pub text_h: u8,
-    pub text_v: u8,
     /// Levels as ratios of the move's log prices, as a log scale shows them.
     pub log: bool,
 }
 
 impl Default for FibStyle {
     fn default() -> Self {
-        Self { trend: true, trend_width: 1.0, trend_dash: Dash::Dashed, reverse: false, prices: true, ratios: true, percent: false, label_h: 0, label_v: 0, text: true, text_h: 1, text_v: 1, log: false }
+        Self { trend: true, trend_width: 1.0, trend_dash: Dash::Dashed, reverse: false, prices: true, ratios: true, percent: false, label_h: 0, label_v: 0, text: true, log: false }
     }
 }
 
-/// `left`/`top` 0, `center`/`middle` 1, `right`/`bottom` 2.
+/// `left`/`top` 0, `center`/`middle` 1, `right`/`bottom` 2, `inner` 3.
 fn place(value: &str) -> u8 {
     match value.as_bytes().first() {
         Some(b'c' | b'm') => 1,
         Some(b'r' | b'b') => 2,
+        Some(b'i') => 3,
         _ => 0,
     }
 }
@@ -648,6 +647,11 @@ pub struct DrawingStyle {
     pub text_color: Option<Color>,
     pub text_size: Option<f32>,
     pub text_bg: Option<Color>,
+    /// Where its words sit, across and then down (`place`): over it, on or in it, under it. `None`: where its kind has them.
+    pub text_h: Option<u8>,
+    pub text_v: Option<u8>,
+    /// Bold 1, italic 2, underlined 4, added up.
+    pub text_face: u8,
     pub middle: bool,
     pub price_labels: bool,
     /// A level's name at its right end, before its price, not at its left: the trading lines'.
@@ -773,8 +777,9 @@ impl DrawingStyle {
             "labelH" => self.fib.label_h = place(value),
             "labelV" => self.fib.label_v = place(value),
             "textOn" => self.fib.text = flag(),
-            "textH" => self.fib.text_h = place(value),
-            "textV" => self.fib.text_v = place(value),
+            "textH" => self.text_h = Some(place(value)),
+            "textV" => self.text_v = Some(place(value)),
+            "textFace" => self.text_face = num().unwrap_or(0.0) as u8,
             "logLevels" => self.fib.log = flag(),
             "axis" => self.axis = value.bytes().next(),
             "atBar" => self.at_bar = flag(),
@@ -1359,6 +1364,91 @@ pub(crate) fn fill_arrow(frame: &mut Frame, x: f32, y: f32, s: f32, color: Color
     frame.smooth_line(x, y + 6.0 * s, x, y + 16.0 * s, 1.5, color);
 }
 
+/// Where a drawing's words go: along a line, in a box or over and under it, or beside one.
+#[derive(Clone, Copy)]
+enum Spot {
+    Line((f32, f32), (f32, f32)),
+    In(f32, f32, f32, f32),
+    Beside(f32, f32, f32, f32),
+}
+
+impl Spot {
+    /// The box round some points, `more` out.
+    fn around(p: &[(f32, f32)], more: f32) -> Self {
+        let (l, t, r, b) = p.iter().fold((f32::MAX, f32::MAX, f32::MIN, f32::MIN), |m, p| (m.0.min(p.0), m.1.min(p.1), m.2.max(p.0), m.3.max(p.1)));
+        Self::In(l - more, t - more, r + more, b + more)
+    }
+
+    /// The point words `wide` pixels across are set at, and by which side of theirs.
+    fn place(self, h: u8, v: u8, wide: f32) -> (f32, f32, Align, Baseline) {
+        let side = [Align::Left, Align::Center, Align::Right];
+        let k = f32::from(h.min(2)) / 2.0;
+        let align = side[usize::from(h.min(2))];
+        match self {
+            Self::Line(a, b) => {
+                let (p, q) = if a.0 <= b.0 { (a, b) } else { (b, a) };
+                let (dx, dy) = (q.0 - p.0, q.1 - p.1);
+                // Off the ends a little, where the line is long enough.
+                let pad = 6.0f32.min(dx / 2.0) * (1.0 - 2.0 * k);
+                let at = (p.0 + dx * k + pad, p.1 + dy * k);
+                if dy.abs() > dx {
+                    // A steep one has them beside it: over it is its left where it rises, its right where it falls.
+                    return match (v, (v == 0) == (dy < 0.0)) {
+                        (1, _) => (at.0, at.1, Align::Center, Baseline::Middle),
+                        (_, true) => (p.0 + dx * k - 6.0, at.1, Align::Right, Baseline::Middle),
+                        _ => (p.0 + dx * k + 6.0, at.1, Align::Left, Baseline::Middle),
+                    };
+                }
+                // Clear of the line from their one end to their other.
+                let slope = if dx > 0.0 { dy / dx } else { 0.0 };
+                let y = p.1 + slope * (at.0 + wide * (0.5 - k) - p.0);
+                let off = 3.0 + slope.abs() * wide / 2.0;
+                match v {
+                    1 => (at.0, y, align, Baseline::Middle),
+                    2 => (at.0, y + off, align, Baseline::Top),
+                    _ => (at.0, y - off, align, Baseline::Bottom),
+                }
+            }
+            Self::In(l, t, r, b) | Self::Beside(l, t, r, b) => {
+                let (y, base) = match v {
+                    0 => (t - 4.0, Baseline::Bottom),
+                    1 => ((t + b) / 2.0, Baseline::Middle),
+                    2 => (b + 4.0, Baseline::Top),
+                    _ => (t + 3.0, Baseline::Top),
+                };
+                let (x, room) = (l + (r - l) * k, 4.0 - 8.0 * k);
+                match self {
+                    Self::Beside(..) => (x - room, y, side[2 - usize::from(h.min(2))], base),
+                    _ => (x + room, y, align, base),
+                }
+            }
+        }
+    }
+}
+
+/// Where a block of words with its left at `x` is set from for its lines to stand against its left, middle or right.
+fn block(x: f32, text: &str, size: f32, h: u8) -> (f32, Align) {
+    let wide = text.lines().map(letters).max().unwrap_or(0) as f32 * size * 0.6;
+    match h {
+        1 => (x + wide / 2.0, Align::Center),
+        2 => (x + wide, Align::Right),
+        _ => (x, Align::Left),
+    }
+}
+
+/// A drawing's words, a line under another, in its bold, italic or underline.
+#[allow(clippy::too_many_arguments)]
+fn say(frame: &mut Frame, style: &DrawingStyle, at: (f32, f32), text: &str, color: Color, align: Align, base: Baseline, size: f32, bg: Option<Color>, plot: Rect) {
+    // The first line is higher by all of the others over its foot, or half of them about its middle.
+    let up = (text.lines().count().max(1) - 1) as f32 * 0.5 * f32::from(base as u8);
+    for (i, line) in text.lines().enumerate() {
+        frame.text(at.0, at.1 + (i as f32 - up) * (size + 4.0), line, color, align, base, size, bg, Some(plot));
+        if let Some(t) = frame.texts.last_mut() {
+            t.face = style.text_face;
+        }
+    }
+}
+
 /// How large an arrow marker's head is beside its length, before its width is counted, and the most it is in pixels.
 const MARKER_HEAD: (f32, f32) = (0.22, 110.0);
 
@@ -1654,8 +1744,18 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
     let fill = if style.fill_on.unwrap_or(true) { Some(style.fill.unwrap_or(base.with_alpha(26))) } else { None };
     let prices: Vec<f64> = d.shape.points.iter().map(|p| p.price).collect();
     let fp = |v: f64| if d.billions { format_billions(v, 0.0) } else { format_price(v, Some(d.precision)) };
-    let label = |frame: &mut Frame, x: f32, y: f32, text: String, align: Align, baseline: Baseline| {
-        frame.text(x, y, text, text_color, align, baseline, font, style.text_bg, Some(plot));
+    let label = |frame: &mut Frame, x: f32, y: f32, text: &str, align: Align, baseline: Baseline| {
+        say(frame, style, (x, y), text, text_color, align, baseline, font, style.text_bg, plot);
+    };
+    // Its words where its settings have them, or `h` and `v`, where its kind does.
+    let words = |frame: &mut Frame, at: Spot, h: u8, v: u8| {
+        if let Some(text) = d.shape.label.as_ref().filter(|t| !t.is_empty()) {
+            let wide = text.lines().map(letters).max().unwrap_or(0) as f32 * font * 0.6;
+            let (v, (x, y, align, base)) = { let v = style.text_v.unwrap_or(v); (v, at.place(style.text_h.unwrap_or(h), v, wide)) };
+            // On a line, the line is not read through them.
+            let bg = style.text_bg.or((v == 1 && matches!(at, Spot::Line(..))).then_some(theme.background));
+            say(frame, style, (x, y), text, text_color, align, base, font, bg, plot);
+        }
     };
     let (b, c) = (d.points.get(1).copied(), d.points.get(2).copied());
     let (ext_left, ext_right) = style.extends(kind);
@@ -1676,6 +1776,7 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
             if let (Some(pair), true) = (d.points.windows(2).last(), style.right_arrow) {
                 arrow(frame, pair[0], pair[1], w, color);
             }
+            words(frame, Spot::around(&d.points, 0.0), 1, 0);
         }
         // Marks at one point: an arrow at a bar, a flag, a pin, a price's tag.
         (DrawingKind::MarkUp | DrawingKind::MarkDown | DrawingKind::Flag | DrawingKind::Pin | DrawingKind::PriceLabel, _, _) => {
@@ -1696,7 +1797,7 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
                             frame.triangle((x - w / 2.0, edge), (x + w / 2.0, edge), (x, y), c);
                             frame.text(x, top + h / 2.0, text.clone(), style.text_color.unwrap_or(c.contrast_text()), Align::Center, Baseline::Middle, font, None, Some(plot));
                             if let Some(t) = frame.texts.last_mut() {
-                                t.bold = true;
+                                t.face = 1;
                             }
                         }
                         _ if style.tri => {
@@ -1728,8 +1829,9 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
                     frame.text(x, y - 9.0, fp(prices[0]), color.contrast_text(), Align::Center, Baseline::Bottom, font, Some(color), Some(plot));
                 }
             }
-            if let (Some(text), false) = (&d.shape.label, kind == DrawingKind::PriceLabel || style.at_bar) {
-                label(frame, x + 12.0, y - 16.0, text.clone(), Align::Left, Baseline::Middle);
+            if !style.at_bar {
+                let half = if kind == DrawingKind::PriceLabel { 4.0 + letters(&fp(prices[0])) as f32 * font * 0.3 } else { 8.0 };
+                words(frame, Spot::Beside(x - half, y - 26.0, x + half, y - 6.0), 2, 1);
             }
         }
         // A level, a time, or both through one point.
@@ -1758,7 +1860,7 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
                 // The words bring the box with them, over any words already there (a note's, a fill's letter).
                 frame.text(x0 + w / 2.0, ty + font * 0.09, text, ink, Align::Center, Baseline::Middle, font, Some(bg.over(theme.background)), Some(plot));
                 if let Some(t) = frame.texts.last_mut() {
-                    t.bold = true;
+                    t.face = 1;
                 }
                 let point = if style.flip {
                     frame.triangle((x0, top), (x0 - h / 2.0, ty), (x0, top + h), bg);
@@ -1801,18 +1903,19 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
                 // A trading line's name at its right end, by the price axis; its price is a tag on the axis.
                 if let Some(text) = d.shape.label.as_ref().filter(|t| !t.is_empty()) {
                     if style.label_left {
-                        label(frame, left + 6.0, a.1 - 3.0, text.clone(), Align::Left, Baseline::Bottom);
+                        label(frame, left + 6.0, a.1 - 3.0, text, Align::Left, Baseline::Bottom);
                     } else {
-                        label(frame, right - 6.0, a.1 - 3.0, text.clone(), Align::Right, Baseline::Bottom);
+                        label(frame, right - 6.0, a.1 - 3.0, text, Align::Right, Baseline::Bottom);
                     }
                 }
             } else {
-                if let Some(text) = &d.shape.label {
-                    // A position's label (compact) sits in a box of its own.
-                    match (style.compact, kind == DrawingKind::Horizontal) {
-                        (true, true) => {}
-                        _ => label(frame, left + 6.0, a.1 - 3.0, text.clone(), Align::Left, Baseline::Bottom),
-                    }
+                if kind == DrawingKind::Vertical {
+                    // Beside it, within the pane's top and foot.
+                    words(frame, Spot::Beside(a.0, plot.y + font + 8.0, a.0, plot.bottom() - font - 8.0), 2, 0);
+                } else if !(style.compact && kind == DrawingKind::Horizontal) {
+                    // A position's label (compact) sits in a box of its own. Short of the price at its right end.
+                    let end = if style.price_labels { letters(&fp(prices[0])) as f32 * font * 0.6 + 6.0 } else { 0.0 };
+                    words(frame, Spot::Line((left, a.1), (right - end, a.1)), 0, 0);
                 }
                 // A compact level (a position's) has its price as a tag on the axis instead.
                 if style.price_labels && !style.compact {
@@ -1822,9 +1925,7 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
         }
         (DrawingKind::Ray, _, _) => {
             stroke(frame, a, (plot.right(), a.1), width, color, dash);
-            if let Some(text) = &d.shape.label {
-                label(frame, a.0 + 6.0, a.1 - 3.0, text.clone(), Align::Left, Baseline::Bottom);
-            }
+            words(frame, Spot::Line(a, (plot.right(), a.1)), 0, 0);
             if style.price_labels {
                 frame.text(a.0 + 6.0, a.1 + 2.0, fp(prices[0]), text_color, Align::Left, Baseline::Top, font, None, Some(plot));
             }
@@ -1834,9 +1935,7 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
                 frame.circle(a.0, a.1, CIRCLE_PX, fill);
             }
             frame.ring(a.0, a.1, CIRCLE_PX, width, color);
-            if let Some(text) = &d.shape.label {
-                frame.text(a.0, a.1, text.clone(), text_color, Align::Center, Baseline::Middle, font, None, Some(plot));
-            }
+            words(frame, Spot::around(&[a], CIRCLE_PX), 1, 1);
         }
         (DrawingKind::Text, _, _) => {
             if d.selected || d.draft {
@@ -1844,11 +1943,9 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
             }
             let text = d.shape.label.clone().unwrap_or_default();
             let size = style.text_size.unwrap_or(theme.font_px + 1.0);
-            let lines: Vec<&str> = text.lines().collect();
-            for (i, line) in lines.iter().enumerate() {
-                let y = a.1 - 2.0 - (lines.len() - 1 - i) as f32 * (size + 4.0);
-                frame.text(a.0 + 6.0, y, *line, style.text_color.unwrap_or(color), Align::Left, Baseline::Bottom, size, style.text_bg, Some(plot));
-            }
+            // Its lines against its left side, its middle or its right: the whole stays where it was put.
+            let (x, align) = block(a.0 + 6.0, &text, size, style.text_h.unwrap_or(0));
+            say(frame, style, (x, a.1 - 2.0), &text, style.text_color.unwrap_or(color), align, Baseline::Bottom, size, style.text_bg, plot);
         }
         (DrawingKind::Rect, Some(b), _) => {
             if let Some(fill) = fill {
@@ -1863,9 +1960,7 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
             if style.middle {
                 stroke(frame, (l2, (t + btm) / 2.0), (r2, (t + btm) / 2.0), width.min(1.0), color, Dash::Dashed);
             }
-            if let Some(text) = &d.shape.label {
-                label(frame, l + 4.0, t + 3.0, text.clone(), Align::Left, Baseline::Top);
-            }
+            words(frame, Spot::In(l, t, r, btm), 0, 3);
         }
         (DrawingKind::Fib | DrawingKind::FibExt, Some(b), _) => {
             let o = if kind == DrawingKind::FibExt { c.unwrap_or(a) } else { a };
@@ -1923,18 +2018,14 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
                 }
                 frame.text(lx, y + dy, text, style.text_color.unwrap_or(c), lalign, lbase, font, None, Some(plot));
             }
-            if let (true, Some(text), Some(first), Some(last)) = (fib.text, d.shape.label.as_ref().filter(|t| !t.is_empty()), on.first(), on.last()) {
-                let (top, bottom) = (first.1.min(last.1), first.1.max(last.1));
-                let (tx, talign) = across(fib.text_h);
-                let (ty, tbase) = match fib.text_v {
-                    0 => (top - 4.0, Baseline::Bottom),
-                    2 => (bottom + 4.0, Baseline::Top),
-                    _ => ((top + bottom) / 2.0, Baseline::Middle),
-                };
-                label(frame, tx, ty, text.clone(), talign, tbase);
+            if let (true, Some(first), Some(last)) = (fib.text, on.first(), on.last()) {
+                words(frame, Spot::In(x0, first.1.min(last.1), x1, first.1.max(last.1)), 1, 1);
             }
         }
-        (k, Some(_), _) if k.is_pattern() => paint_pattern(frame, d, plot, color, width, dash, fill, font),
+        (k, Some(_), _) if k.is_pattern() => {
+            paint_pattern(frame, d, plot, color, width, dash, fill, font);
+            words(frame, Spot::around(&d.points, font + 8.0), 1, 0);
+        }
         (DrawingKind::Measure, Some(b), _) => {
             let up = prices[1] >= prices[0];
             let tone = style.color.unwrap_or(if up { theme.reward } else { theme.risk });
@@ -1963,6 +2054,8 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
             };
             let y = if up { a.1.min(b.1) - 6.0 } else { a.1.max(b.1) + 6.0 };
             frame.text(mid_x, y, text, tone.contrast_text(), Align::Center, if up { Baseline::Bottom } else { Baseline::Top }, font, Some(tone), Some(plot));
+            // Past its readout, which is on one of the two sides.
+            words(frame, Spot::around(&d.points, font + 10.0), 1, 0);
         }
         (DrawingKind::Long | DrawingKind::Short, Some(_), Some(_)) => paint_position(frame, d, plot, theme, font),
         (DrawingKind::Channel, Some(b), None) => stroke(frame, a, b, width, color, dash),
@@ -1980,8 +2073,16 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
                 let c = level.color.unwrap_or(if main { color } else { theme.drawing_selected.with_alpha(200) });
                 stroke(frame, p, q, if main { width } else { width.min(1.5) }, c, if d.draft { Dash::Dashed } else { level.dash });
             }
-            if let (Some(text), Some((p, q))) = (&d.shape.label, line(1.0)) {
-                label(frame, (p.0 + q.0) / 2.0, (p.1 + q.1) / 2.0 - 4.0, text.clone(), Align::Center, Baseline::Bottom);
+            if let (Some(p), Some(q)) = (line(0.0), line(1.0)) {
+                // Over the upper of its two lines, under the lower, or between them.
+                let (up, low) = if p.0.1 + p.1.1 < q.0.1 + q.1.1 { (p, q) } else { (q, p) };
+                let (p, q) = match style.text_v {
+                    Some(0) => up,
+                    Some(2) => low,
+                    Some(_) => (mid(p.0, q.0), mid(p.1, q.1)),
+                    None => q,
+                };
+                words(frame, Spot::Line(p, q), 1, 0);
             }
         }
         (DrawingKind::Marker, Some(b), _) => {
@@ -1990,18 +2091,21 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
                     frame.triangle(p, q, r, color);
                 }
             }
+            words(frame, Spot::around(&d.points, 0.0), 1, 0);
         }
         (DrawingKind::PriceNote | DrawingKind::Callout, Some(b), _) => {
             stroke(frame, a, b, width.min(1.5), color, dash);
             frame.circle(a.0, a.1, 2.5, color);
             if kind == DrawingKind::PriceNote {
-                frame.text(b.0, b.1, fp(prices[0]), color.contrast_text(), Align::Center, Baseline::Middle, font, Some(color), Some(plot));
+                let tag = fp(prices[0]);
+                let half = letters(&tag) as f32 * font * 0.3 + 4.0;
+                frame.text(b.0, b.1, tag, color.contrast_text(), Align::Center, Baseline::Middle, font, Some(color), Some(plot));
+                words(frame, Spot::Beside(b.0 - half, b.1 - font, b.0 + half, b.1 + font), 2, 1);
             } else if let Some(text) = &d.shape.label {
                 // A line of the note each, stacked down from where the box was put.
-                let size = style.text_size.unwrap_or(font);
-                for (i, line) in text.split('\n').enumerate() {
-                    frame.text(b.0, b.1 + i as f32 * (size + 4.0), line, style.text_color.unwrap_or(color.contrast_text()), Align::Left, Baseline::Middle, size, Some(style.text_bg.unwrap_or(color)), Some(plot));
-                }
+                let (x, align) = block(b.0, text, font, style.text_h.unwrap_or(0));
+                let down = (text.lines().count().max(1) - 1) as f32 * (font + 4.0) / 2.0;
+                say(frame, style, (x, b.1 + down), text, style.text_color.unwrap_or(color.contrast_text()), align, Baseline::Middle, font, Some(style.text_bg.unwrap_or(color)), plot);
             }
         }
         (DrawingKind::AnchoredVwap, _, _) => {
@@ -2045,6 +2149,7 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
                     frame.rect(x - body / 2.0, open.min(*close), body, (open - close).abs().max(1.0), tone);
                 }
             }
+            words(frame, Spot::around(&d.points, 0.0), 1, 0);
         }
         (DrawingKind::VolumeProfile | DrawingKind::AnchoredProfile, _, _) => paint_profile(frame, d, plot, theme, color, font),
         (DrawingKind::Signpost | DrawingKind::Comment, _, _) => {
@@ -2054,10 +2159,10 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
             if kind == DrawingKind::Signpost {
                 stroke(frame, (x, y), (x, y - 30.0), 1.5, color, Dash::Solid);
                 frame.circle(x, y, 3.0, color);
-                frame.text(x, y - 30.0, text, fg, Align::Center, Baseline::Bottom, font, Some(bg), Some(plot));
+                say(frame, style, (x, y - 30.0), &text, fg, Align::Center, Baseline::Bottom, font, Some(bg), plot);
             } else {
                 frame.triangle((x, y), (x + 4.0, y - 10.0), (x + 12.0, y - 10.0), bg);
-                frame.text(x, y - 10.0, text, fg, Align::Left, Baseline::Bottom, font, Some(bg), Some(plot));
+                say(frame, style, (x, y - 10.0), &text, fg, Align::Left, Baseline::Bottom, font, Some(bg), plot);
             }
         }
         (k, _, _) if k.is_made() => {
@@ -2089,9 +2194,8 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
                     [p, q] => stroke(frame, p, q, w, c, dash),
                     _ => trace(frame, line, w, c, dash),
                 }
-                if let (Some(text), 2) = (&d.shape.label, what) {
-                    let (p, q) = (line[0], line[line.len() - 1]);
-                    label(frame, (p.0 + q.0) / 2.0, (p.1 + q.1) / 2.0 - 4.0, text.clone(), Align::Center, Baseline::Bottom);
+                if what == 2 {
+                    words(frame, Spot::Line(line[0], line[line.len() - 1]), 1, 0);
                 }
             });
         }
@@ -2115,10 +2219,7 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
             } else {
                 frame.polyline(&line, width, color);
             }
-            if let Some(text) = &d.shape.label {
-                let at = if closed { centre(&pts) } else { mid(a, b) };
-                label(frame, at.0, at.1, text.clone(), Align::Center, Baseline::Middle);
-            }
+            words(frame, if closed { Spot::around(&pts, 0.0) } else { Spot::Line(a, b) }, 1, 1);
         }
         (k, Some(b), _) if !k.is_sticker() => {
             // Trendline.
@@ -2148,9 +2249,7 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
                     frame.text(pt.0, pt.1 + if above { -6.0 } else { 6.0 }, fp(prices[i]), color.contrast_text(), Align::Center, if above { Baseline::Bottom } else { Baseline::Top }, font, Some(color), Some(plot));
                 }
             }
-            if let Some(text) = &d.shape.label {
-                label(frame, (a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0 - 4.0, text.clone(), Align::Center, Baseline::Bottom);
-            }
+            words(frame, Spot::Line(a, b), 1, 0);
             if style.stats && !d.draft {
                 let (from, to) = (prices[0], prices[1]);
                 let sign = if to >= from { "+" } else { "" };
@@ -2492,6 +2591,49 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_drawings_words_go_where_they_are_put() {
+        use Baseline::{Bottom, Middle, Top};
+        // A zone's: over it, in it, under it, against either side.
+        let zone = Spot::In(100.0, 50.0, 300.0, 150.0);
+        assert_eq!(zone.place(0, 0, 40.0), (104.0, 46.0, Align::Left, Bottom));
+        assert_eq!(zone.place(1, 1, 40.0), (200.0, 100.0, Align::Center, Middle));
+        assert_eq!(zone.place(2, 2, 40.0), (296.0, 154.0, Align::Right, Top));
+        assert_eq!(zone.place(0, 3, 40.0), (104.0, 53.0, Align::Left, Top));
+        // Beside an upright line or a pin: clear of it on the side asked for.
+        let pin = Spot::Beside(100.0, 50.0, 100.0, 90.0);
+        assert_eq!(pin.place(0, 1, 40.0), (96.0, 70.0, Align::Right, Middle));
+        assert_eq!(pin.place(2, 1, 40.0), (104.0, 70.0, Align::Left, Middle));
+        // A slanted line's stay clear of it over their whole width, whichever end it was drawn from.
+        for (a, b) in [((100.0, 200.0), (300.0, 100.0)), ((300.0, 100.0), (100.0, 200.0)), ((100.0, 100.0), (300.0, 200.0))] {
+            for h in 0..3u8 {
+                let ((x, over, align, _), (_, under, _, _)) = (Spot::Line(a, b).place(h, 0, 60.0), Spot::Line(a, b).place(h, 2, 60.0));
+                let left = x - 0.5 * f32::from(align as u8) * 60.0;
+                for x in [left, left + 60.0] {
+                    let y = a.1 + (b.1 - a.1) * (x - a.0) / (b.0 - a.0);
+                    assert!(over < y && under > y, "{h} {x}: {over} {y} {under}");
+                }
+            }
+        }
+        // A steep one's are beside it, and an upright one's too.
+        assert_eq!(Spot::Line((100.0, 300.0), (120.0, 100.0)).place(1, 0, 60.0), (104.0, 200.0, Align::Right, Middle));
+        assert_eq!(Spot::Line((100.0, 100.0), (100.0, 300.0)).place(0, 0, 60.0).2, Align::Left);
+    }
+
+    #[test]
+    fn a_drawings_words_are_bold_italic_or_underlined_a_line_under_another() {
+        let style = DrawingStyle::from_pairs([("textFace", "5"), ("textH", "right"), ("textV", "inner")]);
+        assert_eq!((style.text_face, style.text_h, style.text_v), (5, Some(2), Some(3)));
+        let mut frame = Frame::default();
+        let plot = Rect { x: 0.0, y: 0.0, w: 500.0, h: 500.0 };
+        for (base, ys) in [(Baseline::Top, [100.0, 114.0]), (Baseline::Middle, [93.0, 107.0]), (Baseline::Bottom, [86.0, 100.0])] {
+            frame.texts.clear();
+            say(&mut frame, &style, (50.0, 100.0), "one\ntwo", Color::hex(0xffffff), Align::Left, base, 10.0, None, plot);
+            assert_eq!(frame.texts.iter().map(|t| (t.text.as_str(), t.y, t.face)).collect::<Vec<_>>(), [("one", ys[0], 5), ("two", ys[1], 5)]);
+        }
+        assert_eq!(block(10.0, "four\nab", 10.0, 2), (34.0, Align::Right));
+    }
+
+    #[test]
     fn an_arrow_marker_widens_to_a_head_that_grows_with_it() {
         let wide = |p: (f32, f32), q: (f32, f32)| (p.0 - q.0).hypot(p.1 - q.1);
         let of = |len: f32, width| marker((0.0, 0.0), (len, 0.0), width).unwrap();
@@ -2605,8 +2747,9 @@ mod tests {
         let levels = s.levels.unwrap();
         assert_eq!(levels.len(), 2);
         assert_eq!(levels[1], Level { value: 0.5, on: false, color: Some(Color::hex(0x00ff00)), dash: Dash::Dashed });
-        let f = DrawingStyle::from_pairs([("trendOn", "0"), ("trendDash", "dotted"), ("reverse", "1"), ("levelsAs", "percent"), ("labelH", "right"), ("labelV", "middle"), ("textV", "bottom"), ("logLevels", "1")]).fib;
-        assert_eq!((f.trend, f.trend_dash, f.reverse, f.percent, f.label_h, f.label_v, f.text_h, f.text_v, f.log), (false, Dash::Dotted, true, true, 2, 1, 1, 2, true));
+        let all = DrawingStyle::from_pairs([("trendOn", "0"), ("trendDash", "dotted"), ("reverse", "1"), ("levelsAs", "percent"), ("labelH", "right"), ("labelV", "middle"), ("textV", "bottom"), ("logLevels", "1")]);
+        let f = all.fib;
+        assert_eq!((f.trend, f.trend_dash, f.reverse, f.percent, f.label_h, f.label_v, all.text_h, all.text_v, f.log), (false, Dash::Dotted, true, true, 2, 1, None, Some(2), true));
         assert_eq!(DrawingStyle::default().levels_for(DrawingKind::Fib).len(), 24);
         assert_eq!(trim_level(0.618), "0.618");
         assert_eq!(trim_level(1.0), "1");

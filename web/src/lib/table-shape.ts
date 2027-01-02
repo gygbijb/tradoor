@@ -7,7 +7,7 @@
  */
 export const TABLE_FONT = 12;
 /** The cells' letters, the same on both sides. */
-export const tableFont = (size = TABLE_FONT): string => `${size}px 'JetBrains Mono', ui-monospace, monospace`;
+export const tableFont = (size = TABLE_FONT, face = 0): string => `${face & 2 ? 'italic ' : ''}${face & 1 ? 'bold ' : ''}${size}px 'JetBrains Mono', ui-monospace, monospace`;
 const ROW = 24;
 const PAD = 8;
 const LEAST = 44;

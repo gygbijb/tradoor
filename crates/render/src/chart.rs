@@ -3560,7 +3560,7 @@ impl Chart {
                 };
                 f.text(left + w / 2.0, top + pad_y + leading * (k as f32 + 0.5), (*line).to_string(), ink, Align::Center, Baseline::Middle, size, None, Some(pane.plot));
                 if let Some(t) = f.texts.last_mut() {
-                    t.bold = note;
+                    t.face = u8::from(note);
                 }
             }
         }
@@ -8379,7 +8379,7 @@ mod tests {
         let of = |word: &str| texts.iter().find(|t| t.text == word).expect("written");
         assert_eq!((of("Long").color, of("-15.25").color), (Color::rgba(green), Color::rgba(red)));
         assert_eq!(of("@45000.10").color, c.theme.background.contrast_text());
-        assert!(of("Long").bold);
+        assert_eq!(of("Long").face, 1);
         assert!(of("Long").y < of("@45000.10").y && of("@45000.10").y < of("-15.25").y);
         assert!(c.formulas[0].markers[0].arrow);
         let (bare, unbacked) = shown(&mut c, 63, 0);

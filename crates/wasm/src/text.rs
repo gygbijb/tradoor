@@ -40,8 +40,8 @@ pub struct TextLayer {
     blank: bool,
 }
 
-fn font(size: f32, bold: bool) -> String {
-    format!("{}{}px ui-monospace, SFMono-Regular, Menlo, Consolas, \"Liberation Mono\", monospace", if bold { "bold " } else { "" }, tradoor_core::format::plain(f64::from(size)))
+fn font(size: f32, face: u8) -> String {
+    format!("{}{}{}px ui-monospace, SFMono-Regular, Menlo, Consolas, \"Liberation Mono\", monospace", if face & 2 != 0 { "italic " } else { "" }, if face & 1 != 0 { "bold " } else { "" }, tradoor_core::format::plain(f64::from(size)))
 }
 
 impl TextLayer {
@@ -102,12 +102,12 @@ impl TextLayer {
 
     /// Axis labels are monospace, so one glyph's width sizes every label.
     pub fn char_width(&self, size: f32) -> f32 {
-        self.ctx.set_font(&font(size, self.bold));
+        self.ctx.set_font(&font(size, u8::from(self.bold)));
         self.ctx.measure_text("0").map_or(size * 0.6, |m| m.width() as f32)
     }
 
     pub fn centre(&mut self) {
-        self.ctx.set_font(&font(100.0, self.bold));
+        self.ctx.set_font(&font(100.0, u8::from(self.bold)));
         // The digit's top over the font's middle, and over the line it stands on: its own middle is half that down.
         let top = |from: &str| {
             self.ctx.set_text_baseline(from);
@@ -211,7 +211,7 @@ impl TextLayer {
         let ctx = &self.ctx;
         let mut clip: Option<Rect> = None;
         // What the canvas holds now; none where a restore may have put back another.
-        let mut size: Option<(f32, bool)> = None;
+        let mut size: Option<(f32, u8)> = None;
         let mut align: Option<Align> = None;
         let mut baseline: Option<Baseline> = None;
         let mut color: Option<Color> = None;
@@ -243,9 +243,10 @@ impl TextLayer {
                 }
                 clip = own;
             }
-            if size != Some((t.size, t.bold)) {
-                ctx.set_font(&font(t.size, self.bold || t.bold));
-                size = Some((t.size, t.bold));
+            let face = (t.size, t.face & 3 | u8::from(self.bold));
+            if size != Some(face) {
+                ctx.set_font(&font(face.0, face.1));
+                size = Some(face);
             }
             if align != Some(t.align) {
                 ctx.set_text_align(match t.align {
@@ -267,13 +268,9 @@ impl TextLayer {
             // two rows of pixels come out soft, smeared over both.
             let snap = |v: f32| f64::from((v * frame.dpr).round() / frame.dpr);
             let (x, y) = (snap(t.x), snap(if t.baseline == Baseline::Middle { t.y + self.middle * t.size } else { t.y }));
+            let width = if t.face > 3 || t.background.is_some() { ctx.measure_text(&t.text).map_or(0.0, |m| m.width()) } else { 0.0 };
+            let left = x - 0.5 * f64::from(t.align as u8) * width;
             if let Some(bg) = t.background {
-                let width = ctx.measure_text(&t.text).map_or(0.0, |m| m.width());
-                let left = match t.align {
-                    Align::Left => x,
-                    Align::Center => x - width / 2.0,
-                    Align::Right => x - width,
-                };
                 let height = f64::from(t.size) + 4.0;
                 let top = match t.baseline {
                     Baseline::Top => y - 2.0,
@@ -297,6 +294,10 @@ impl TextLayer {
                 color = Some(t.color);
             }
             let _ = ctx.fill_text(&t.text, x, y);
+            if t.face > 3 {
+                let foot = t.y + (1.0 - 0.5 * f32::from(t.baseline as u8)) * t.size;
+                ctx.fill_rect(left, snap(foot), width, 1.0);
+            }
         }
         if clip.is_some() {
             ctx.restore();

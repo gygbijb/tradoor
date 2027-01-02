@@ -32,6 +32,7 @@ import {
   type Level,
   type ProfileLine,
 } from '../lib/drawing-options';
+import { ACROSS, downOf, FACES, spotOf } from '../lib/drawing-text';
 import { defaultStyle, factoryStyle, hiddenUnits, rangeOf, UNIT_MAX, type Style } from '../lib/drawing-style';
 import { useDismiss } from '../lib/dismiss';
 import { ColorField, joinColor, splitColor } from './ColorField';
@@ -283,9 +284,15 @@ export function DrawingSettings(props: {
               <Show when={kind !== 'table'}>
                 <SizeSelect value={num('textSize', 14)} onChange={(v) => set('textSize', v)} />
               </Show>
+              <FaceButtons value={num('textFace', 0)} onChange={(v) => set('textFace', v)} />
             </SettingRow>
             <Show when={kind !== 'table'}>
               <textarea class="dtext" rows={4} maxLength={5000} value={label() ?? ''} onInput={(e) => setLabel(e.currentTarget.value)} />
+            </Show>
+            <Show when={kind === 'text' || kind === 'callout'}>
+              <SettingRow label="Text alignment">
+                <AcrossSelect value={str('textH', 'left')} onChange={(v) => set('textH', v)} />
+              </SettingRow>
             </Show>
             <SettingRow label="Background">
               <input type="checkbox" checked={str('textBg') !== ''} onChange={(e) => set('textBg', e.currentTarget.checked ? '#2962ff33' : '')} />
@@ -400,8 +407,18 @@ export function DrawingSettings(props: {
           <SettingRow label="Text">
             <ColorField value={str('textColor', str('color', '#2962ff'))} onChange={(v) => set('textColor', v)} />
             <SizeSelect value={num('textSize', 11)} onChange={(v) => set('textSize', v)} />
+            <FaceButtons value={num('textFace', 0)} onChange={(v) => set('textFace', v)} />
           </SettingRow>
           <textarea class="dtext" rows={3} maxLength={5000} placeholder={tl('Add text')} value={label() ?? ''} onInput={(e) => setLabel(e.currentTarget.value)} />
+          {/* These have their words in a box of their own, or beside their point. */}
+          <Show when={!['callout', 'signpost', 'comment'].includes(kind)}>
+            <SettingRow label="Text alignment">
+              <select class="dinput narrow" value={str('textV', spotOf(kind)[1])} onChange={(e) => set('textV', e.currentTarget.value)}>
+                <For each={downOf(kind)}>{([v, name]) => <option value={v}>{tl(name)}</option>}</For>
+              </select>
+              <AcrossSelect value={str('textH', spotOf(kind)[0])} onChange={(v) => set('textH', v)} />
+            </SettingRow>
+          </Show>
         </Show>
 
         <Show when={tab() === 'coordinates'}>
@@ -567,6 +584,29 @@ function VwapInputs(props: Read) {
   );
 }
 
+/** Bold, italic, underlined: each on or off. */
+function FaceButtons(props: { value: number; onChange(v: number): void }) {
+  return (
+    <span class="dfaces">
+      <For each={FACES}>
+        {([bit, letter, name]) => (
+          <button class={`dbtn f${letter}`} classList={{ on: (props.value & bit) > 0 }} aria-pressed={(props.value & bit) > 0} aria-label={tl(name)} data-tip={name} onClick={() => props.onChange(props.value ^ bit)}>
+            {letter}
+          </button>
+        )}
+      </For>
+    </span>
+  );
+}
+
+function AcrossSelect(props: { value: string; onChange(v: string): void }) {
+  return (
+    <select class="dinput narrow" value={props.value} onChange={(e) => props.onChange(e.currentTarget.value)}>
+      <For each={ACROSS}>{(o) => <option value={o}>{tl(o[0]!.toUpperCase() + o.slice(1))}</option>}</For>
+    </select>
+  );
+}
+
 function NumberField(props: { value: number; min: number; max: number; step?: number; onChange(v: number): void }) {
   return (
     <input
@@ -685,7 +725,6 @@ const DASHES: { value: Dash; label: string }[] = [
   { value: 'dashed', label: 'Dashed line' },
   { value: 'dotted', label: 'Dotted line' },
 ];
-const ACROSS = ['left', 'center', 'right'] as const;
 const DOWN = ['top', 'middle', 'bottom'] as const;
 
 /** A fib's style: its trend line, levels line, extension, 24 levels in two

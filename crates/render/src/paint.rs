@@ -73,7 +73,8 @@ pub struct TextCmd {
     /// A box with soft corners and more room: a position's label.
     pub soft: bool,
     /// In bold whatever the theme says: a fill badge's B or S.
-    pub bold: bool,
+    /// Bold 1, italic 2, underlined 4, added up.
+    pub face: u8,
     /// Under the candles, with the shapes sent there (`behind`).
     pub back: bool,
     pub clip: Option<Rect>,
@@ -670,13 +671,13 @@ impl Frame {
 
     #[allow(clippy::too_many_arguments)]
     pub fn text(&mut self, x: f32, y: f32, text: impl Into<String>, color: Color, align: Align, baseline: Baseline, size: f32, background: Option<Color>, clip: Option<Rect>) {
-        self.texts.push(TextCmd { x, y, text: text.into(), color, align, baseline, size, background, soft: false, bold: false, back: self.behind, clip });
+        self.texts.push(TextCmd { x, y, text: text.into(), color, align, baseline, size, background, soft: false, face: 0, back: self.behind, clip });
     }
 
     /// Text in a box of its own, with soft corners: a position's label.
     #[allow(clippy::too_many_arguments)]
     pub fn boxed(&mut self, x: f32, y: f32, text: impl Into<String>, color: Color, align: Align, baseline: Baseline, size: f32, background: Color, clip: Option<Rect>) {
-        self.texts.push(TextCmd { x, y, text: text.into(), color, align, baseline, size, background: Some(background), soft: true, bold: false, back: self.behind, clip });
+        self.texts.push(TextCmd { x, y, text: text.into(), color, align, baseline, size, background: Some(background), soft: true, face: 0, back: self.behind, clip });
     }
 
     /// Empties those of the first `written` texts that reach into `b`, whole: half a number says

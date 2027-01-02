@@ -35,7 +35,6 @@ export interface Sticker {
 const KINDS = ['note', 'table', 'emoji', 'image'];
 export const isSticker = (kind: string): boolean => KINDS.includes(kind);
 const EMOJI = `'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif`;
-const WORDS = tableFont();
 /** An emoji's own box is about this much of its letters' size. */
 const EMOJI_SIZE = 0.84;
 /** A note's words wrap at this. */
@@ -284,8 +283,16 @@ function drawImage(ctx: Ctx, px: number, d: DrawingShape, { x, y, w, h }: Box, t
   ctx.stroke();
 }
 
+/** A line of words about its middle, underlined where its face says so (`textFace`). */
+function say(ctx: Ctx, words: string, x: number, y: number, size: number, face: number): void {
+  // A canvas's middle is its em box's: capitals and figures sit about 0.09 of the size under it in the box's.
+  ctx.fillText(words, x, y + size * 0.09);
+  if (face & 4) ctx.fillRect(x, y + size * 0.55, ctx.measureText(words).width, 1);
+}
+
 function drawTable(ctx: Ctx, d: DrawingShape, { x, y, w, h }: Box, theme: ReadonlyMap<string, string>): void {
-  ctx.font = WORDS;
+  const face = Number(d.style.textFace) || 0;
+  ctx.font = tableFont(TABLE_FONT, face);
   const shape = tableShape(d.label, (t) => ctx.measureText(t).width);
   ctx.translate(x, y);
   ctx.scale(w / shape.w, h / shape.h);
@@ -301,8 +308,7 @@ function drawTable(ctx: Ctx, d: DrawingShape, { x, y, w, h }: Box, theme: Readon
   ctx.stroke();
   ctx.fillStyle = text(d.style.textColor, theme.get('text') ?? '#d0d0d0');
   ctx.textBaseline = 'middle';
-  // A canvas's middle is its em box's: capitals and figures sit about 0.09 of the size under it in the box's.
-  shape.cells.forEach((r, i) => r.forEach((cell, j) => cell && ctx.fillText(cell, lefts[j]! + shape.pad, (i + 0.5) * shape.row + TABLE_FONT * 0.09)));
+  shape.cells.forEach((r, i) => r.forEach((cell, j) => cell && say(ctx, cell, lefts[j]! + shape.pad, (i + 0.5) * shape.row, TABLE_FONT, face)));
   ctx.scale(shape.w / w, shape.h / h);
   ctx.translate(-x, -y);
 }
@@ -322,7 +328,8 @@ function drawNote(ctx: Ctx, d: DrawingShape, s: Sticker, { x, y, w, h }: Box, th
   ctx.stroke();
   if (!d.label || !(s.picked || s.over || d.style.alwaysStats)) return;
   const size = Number(d.style.textSize) || TABLE_FONT;
-  ctx.font = tableFont(size);
+  const face = Number(d.style.textFace) || 0;
+  ctx.font = tableFont(size, face);
   const lines = wrap(d.label, NOTE_WIDE, (t) => ctx.measureText(t).width);
   const [pad, leading] = [8, size + 5];
   const wide = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 2 * pad;
@@ -338,5 +345,5 @@ function drawNote(ctx: Ctx, d: DrawingShape, s: Sticker, { x, y, w, h }: Box, th
   ctx.strokeRect(left, top, wide, tall);
   ctx.fillStyle = text(d.style.textColor, theme.get('text') ?? '#d0d0d0');
   ctx.textBaseline = 'middle';
-  lines.forEach((line, i) => ctx.fillText(line, left + pad, top + pad + size / 2 + i * leading + size * 0.09));
+  lines.forEach((line, i) => say(ctx, line, left + pad, top + pad + size / 2 + i * leading, size, face));
 }

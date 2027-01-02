@@ -20,6 +20,7 @@ import type { BacktestState } from '../lib/backtest-state';
 import { api, catalog, errorText, type AlertStyle, type ChartKind, type Drawing, type Product } from '../lib/api';
 import type { DrawingPatch } from '../components/DrawingSettings';
 import { defaultStyle, engineKind, rememberLook, visibleOn, type Style } from '../lib/drawing-style';
+import { invited, midStyle, onMiddle, typable, typed, type Typing } from '../lib/drawing-text';
 import { orderOf, painted, placed, reorder, type OrderMove } from '../lib/drawing-order';
 import { authHeaders } from '../lib/owner';
 import { before, DrawingHistory, type DrawingChange, type DrawingRef, type Step } from '../lib/drawing-history';
@@ -107,6 +108,8 @@ const ChartMark = lazy(() => import('../components/ChartMark').then((m) => ({ de
 const [copied, setCopied] = createSignal<Pick<Drawing, 'kind' | 'points' | 'label' | 'style'> | null>(null);
 const OrderMenu = lazy(() => import('../components/OrderMenu').then((m) => ({ default: m.OrderMenu })));
 const DrawingToolbar = lazy(() => import('../components/DrawingToolbar').then((m) => ({ default: m.DrawingToolbar })));
+const loadShapeText = () => import('../components/ShapeText');
+const ShapeText = lazy(loadShapeText);
 const LayersPanel = lazy(() => import('../components/LayersPanel').then((m) => ({ default: m.LayersPanel })));
 const ZoomBox = lazy(() => import('../components/ZoomBox'));
 const DrawingSheet = lazy(() => import('../components/DrawingSheet').then((m) => ({ default: m.DrawingSheet })));
@@ -387,6 +390,12 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   const [drawError, setDrawError] = createSignal<string | null>(null);
   /** The drawing whose settings dialog is open. */
   const [editing, setEditing] = createSignal<number | null>(null);
+  /** A shape's words while they are typed on the chart (ShapeText). */
+  const [typing, setTyping] = createSignal<Typing | null>(null);
+  const [snapping, setSnapping] = createSignal(false);
+  let pickedAt = 0;
+  /** The shape that was picked when the pointer was pressed, for a click to type in. */
+  let pressShape: number | null = null;
   /** The chart's menu, the TPO profile it was opened on, if any, and the bar with no footprint it may fill. */
   let menuBox: HTMLDivElement | undefined;
   const [menu, setMenu] = createSignal<{ x: number; y: number; tpo?: TpoHover; fill?: number; axis?: boolean } | null>(null);
@@ -1433,6 +1442,13 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   createEffect(() => send({ t: 'tool', id: sid, value: offline() === null && tool() !== 'zoom' ? engineKind(tool()) : '', style: tool() ? defaultStyle(tool()) : {} }));
   createEffect(() => send({ t: 'magnet', id: sid, value: magnet() }));
   createEffect(() => send({ t: 'selected', id: sid, value: selected() }));
+  /** The shape picked that has no words yet: it offers to take some. Not in a picture of the chart. */
+  const inviting = createMemo(() => {
+    const d = typing() || editing() !== null || snapping() || mobile() || tool() !== '' || chartView().lockDrawings ? null : drawings().find((x) => x.id === selected());
+    return d && !d.label && typable(d) ? d.id : null;
+  });
+  createEffect(() => inviting() !== null && void loadShapeText());
+  createEffect(() => typing() && selected() !== typing()!.id && endTyping());
   // One thing is picked at a time: an indicator lets a drawing go, and a drawing the indicator.
   createEffect(() => selected() !== null && pickStudy(''));
   createEffect(on(pickedStudy, (value) => (value && setSelected(null), send({ t: 'pickStudy', id: sid, value })), { defer: true }));
@@ -1449,7 +1465,10 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
       list: [
         ...painted(view.hideDrawings ? [] : drawings())
           .filter((d) => visibleOn(d.style, tf) && !d.style.hidden)
-          .map((d) => ({ id: d.id, kind: d.kind, points: d.points, label: d.label, style: view.lockDrawings ? { ...d.style, locked: true } : d.style, timeframe: d.timeframe })),
+          .map((d) => {
+            const { label, style } = typing()?.id === d.id ? typed(d, typing()!) : inviting() === d.id ? invited(d, tl('Add text')) : d;
+            return { id: d.id, kind: d.kind, points: d.points, label, style: view.lockDrawings ? { ...style, locked: true } : style, timeframe: d.timeframe };
+          }),
         ...(p ? patternParts(p).map((d, i) => ({ id: -1_000_000 - i, ...d, style: { ...d.style, locked: true } })) : []),
         ...(view.hidePositions ? [] : (traded()?.parts ?? [])).map((d, i) => ({ id: -3_000_000 - i, ...d, style: { ...d.style, locked: true } })),
         // The order system's lines that a drag acts on stay unlocked (`live`), and its fills' marks (`tid`), which a
@@ -1809,7 +1828,10 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
     const name = `tradoor ${symbolOf(market())} ${tfLabel(timeframe())} ${formatFileTime(Date.now())}.png`;
     // Its code comes when first asked for, prefetched once the page is idle.
     const chart = { market: market(), tf: timeframe() };
-    void import('../lib/capture').then((m) => m.snapshot(act, { take: m.chartShot(sid), name, title, chart }));
+    void import('../lib/capture').then((m) => {
+      const take = m.chartShot(sid);
+      m.snapshot(act, { take: (wide) => (setSnapping(true), take(wide).finally(() => setSnapping(false))), name, title, chart });
+    });
   };
 
   const undo = () => {
@@ -1849,6 +1871,14 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
     const d = s === null ? undefined : drawings().find((x) => x.id === s);
     return d ?? null;
   };
+  const startTyping = (d: Drawing) => setTyping({ id: d.id, text: d.label ?? '', at: d.label?.length ?? 0 });
+  function endTyping(keep = true): void {
+    const t = typing();
+    setTyping(null);
+    const d = keep && t ? drawings().find((x) => x.id === t.id) : undefined;
+    const label = t?.text.trim() ? t.text : null;
+    if (d && label !== (d.label || null)) void changeDrawing(d.id, { label, style: midStyle(d) });
+  }
   const copyDrawing = (d: Drawing) => setCopied({ kind: d.kind, points: d.points, label: d.label, style: d.style });
   /** The copy goes on top of what is there, on the timeframe in view. */
   function pasteDrawing(): void {
@@ -1971,7 +2001,10 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
         if (s?.live) setSelected(null), fingered() && picked === null && send({ t: 'selected', id: sid, value: null });
         // The engine is told outright: the page's pick may be none already, and the engine would drag the mark.
         else if (s?.tid) setSelected(null), send({ t: 'selected', id: sid, value: null });
-        else setSelected(e.id);
+        else {
+          if (e.id !== selected()) pickedAt = performance.now();
+          setSelected(e.id);
+        }
         break;
       }
       case 'drawingChanged':
@@ -1994,6 +2027,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
         break;
       }
       case 'editRequested':
+        endTyping();
         if (e.id >= 0) setEditing(e.id);
         break;
       case 'delete':
@@ -2557,6 +2591,8 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
             }
             replayPress = local(e);
             holdPointer(e.pointerId);
+            const on = e.button === 0 && e.pointerType !== 'touch' && !chartView().lockDrawings && performance.now() - pickedAt > 400 ? selectedDrawing() : null;
+            pressShape = on && typable(on) ? on.id : null;
             fingerLast = e.pointerType === 'touch';
             setFingered(fingerLast);
             setHolding(null);
@@ -2664,6 +2700,15 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
             else if (clicked) void clickedStudy(p.x, p.y).then(pickStudy, () => {});
             // On a legend row it is not the chart's: nothing under it is picked, and no crosshair pinned.
             if (e.button !== 2) pointer(rowClicked ? 'leave' : 'up', e);
+            // A shape that was picked already, clicked in its middle: its words are typed there, and it stays picked. Not
+            // with the click that picked it, nor the next of a double one.
+            const [shape, time] = [pressShape, legend()?.time ?? 0];
+            pressShape = null;
+            if (shape && clicked && !rowClicked)
+              void Promise.all([priceAtY(p.y + 14), priceAtY(p.y - 14)]).then(([low, high]) => {
+                const d = drawings().find((x) => x.id === shape);
+                if (d && low !== null && high !== null && onMiddle(d, time, low, high)) setSelected(shape), startTyping(d);
+              });
             // A fill's mark clicked (not dragged): its trades, in the Positions panel's Trades tab.
             // The read-out comes a move behind the pointer: the mark under it now, read where the click is, is the one.
             const press = pressFill;
@@ -2880,6 +2925,9 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
           </Show>
           <Show when={editing() === null && selectedDrawing()}>
             {(d) => <DrawingToolbar drawing={d()} onRestyle={(patch) => restyle(d(), patch)} onPreset={(style) => dress(d(), style)} onSettings={() => setEditing(d().id)} canMove={(move) => canMove(d().id, move)} onMove={(move) => moveDrawing(d().id, move)} onDelete={() => void deleteDrawing(d().id)} />}
+          </Show>
+          <Show when={typing()?.id} keyed>
+            {(of) => <ShapeText text={typing()!.text} onType={(text, at) => typing() && setTyping({ id: of, text, at })} onEnd={endTyping} onDelete={() => (endTyping(false), void deleteDrawing(of))} />}
           </Show>
           <Show when={tool() === 'zoom'}>
             <ZoomBox left={plotLeft()} right={plotRight()} bottom={box.clientHeight - 26} tops={[...paneTops().values()].sort((a, b) => a - b)} onZoom={zoom} />
