@@ -388,6 +388,8 @@ class Slot {
   asked: string | null = null;
   /** The drawings it was last given. */
   drawn: DrawingShape[] = [];
+  /** From when to when the bars last given the engine for them run (`older`). */
+  private given: [number, number] = [0, 0];
   private gpuLost = false;
   private gpuGone = false;
   private gpuTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1019,8 +1021,37 @@ class Slot {
     const same = !this.fresh && sameCols(closed, this.closed);
     this.closed = closed;
     if (!same) this.pushCandles();
+    this.older();
     this.syncOpenInterest();
     this.setStatus({ loading: false, error: null, bars: this.closed.time.length, source: series.source, exhausted: series.exhausted });
+  }
+
+  setDrawings(list: DrawingShape[]): void {
+    this.engine.set_drawings((this.drawn = list));
+    this.older();
+  }
+
+  /**
+   * The bars from before the window for the drawings that add bars up: a fixed
+   * range volume profile counted the window's alone, and its levels moved as
+   * the chart was zoomed. They are given apart, in no study and never drawn,
+   * and once: up to now, so the window can slide on over them for days.
+   */
+  private older(): void {
+    const { series, timeframe } = this;
+    const first = this.formulaBars?.time[0];
+    const from = Math.min(...this.drawn.flatMap((d) => (/vprofile|avwap|regr/.test(d.kind) ? d.points.map((p) => p.time) : [])));
+    if (!series || !this.candlesIn || !(from < first!)) return;
+    const tf = info(timeframe);
+    const bars = baseBars(series, tf, (Date.now() - from) / tf.barMs + 2);
+    if (bars > this.reached) void series.ensure((this.reached = bars)).catch(() => undefined);
+    const { time } = series.cols;
+    // A bar more, so the one it starts in is folded whole.
+    const at = Math.max(from - tf.barMs, time[0]!);
+    if (at >= first! || (this.given[0] <= at && first! <= this.given[1])) return;
+    const given = foldNow(timeframe, sliceCols(series.cols, lowerBound(time, at)));
+    this.given = [at, given.time.at(-1)!];
+    this.engine.set_before(...columnsOf(given));
   }
 
   /** The bars the engine holds at rest: see WINDOW_BARS. */
@@ -1107,6 +1138,8 @@ class Slot {
       // before was scrolled to. None closed yet (a 36M bar on a young market)
       // is loaded too: the message says so, under the forming bar.
       this.fresh = false;
+      this.given = [0, 0];
+      this.engine.set_before(...columnsOf(emptyCols()));
       this.engine.set_loading(false);
       this.unviewed = true;
     }
@@ -1976,7 +2009,7 @@ function handle(msg: ToWorker): void {
       slot.engine.set_magnet(msg.value);
       break;
     case 'drawings':
-      slot.engine.set_drawings((slot.drawn = msg.list));
+      slot.setDrawings(msg.list);
       break;
     case 'zoomBox':
       slot.engine.zoom_box(...(msg.box ?? ([Number.NaN, 0, 0, 0] as const)));

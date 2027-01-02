@@ -753,6 +753,26 @@ impl Blocks {
 /// A pixel column: the first and last bar it holds, and the x it is drawn at.
 type Column = (usize, usize, f32);
 
+/// A profile's busiest row, the lowest of equals, and the rows its value area runs between.
+fn levels_of(rows: &[f64], share: f64) -> (usize, (usize, usize)) {
+    let poc = (0..rows.len()).fold(0, |m, r| if rows[r] > rows[m] { r } else { m });
+    (poc, value_area(rows, poc, share))
+}
+
+/// What a drawing adds up over closed bars, kept from frame to frame: months of
+/// minutes added up again in each were most of what a frame took.
+#[derive(Clone)]
+struct Sums {
+    /// Of which bars, and how: the times of the first and the last, then the drawing's own.
+    of: [f64; 5],
+    /// The low and high of those bars, and the low and high the rows were laid over.
+    span: [f64; 4],
+    /// A profile's buying, a row each, then its selling, then both; other drawings' few sums.
+    sums: Vec<f64>,
+    /// A profile's POC and the rows its value area runs between, as they stood at each bar.
+    path: Vec<f64>,
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Bar {
     time: i64,
@@ -842,6 +862,10 @@ pub struct Chart {
     /// The visible profile's point of control and value area edges as last drawn,
     /// for the legend: working the rows out twice a frame is a waste.
     profile_levels: std::cell::Cell<Option<[Option<f64>; 3]>>,
+    /// Closed bars from before those held, for the drawings that add bars up from further back:
+    /// they are in no study and nothing is drawn of them. Those the chart holds too are passed over.
+    before: Vec<Candle>,
+    sums: std::cell::RefCell<Vec<Sums>>,
     /// Summed open interest from the server, as `(time, [o, h, l, c])` steps.
     open_interest: Vec<(i64, [f64; 4])>,
     /// The liquidation levels study's ladder, from the server.
@@ -984,6 +1008,8 @@ impl Chart {
             study_specs: Vec::new(),
             styles: Styles::default(),
             profile_levels: std::cell::Cell::new(None),
+            before: Vec::new(),
+            sums: std::cell::RefCell::default(),
             days: Vec::new(),
             level_bars: [Vec::new(), Vec::new()],
             open_interest: Vec::new(),
@@ -1159,6 +1185,7 @@ impl Chart {
             self.extend_engine(cut, kept);
             self.restudy(false, Some(cut));
         } else {
+            self.sums.get_mut().clear();
             self.refresh_engine();
             self.studies = self.compute_studies(&self.study_specs);
         }
@@ -1217,6 +1244,70 @@ impl Chart {
         self.days = days;
         self.refresh_studies(StudyKind::KeyLevels);
         self.touch();
+    }
+
+    /// See `before`.
+    pub fn set_before(&mut self, bars: Vec<Candle>) {
+        self.before = bars;
+        self.sums.get_mut().clear();
+        self.touch();
+    }
+
+    /// How many of `before` the chart does not hold.
+    fn older(&self) -> usize {
+        self.candles.first().map_or(0, |first| self.before.partition_point(|c| c.open_time < first.open_time))
+    }
+
+    /// Closed bar `i`, counted from the oldest of `before`, `older` of which the chart does not hold.
+    fn closed(&self, older: usize, i: usize) -> &Candle {
+        if i < older { &self.before[i] } else { &self.candles[i - older] }
+    }
+
+    /// Where a drawing's `time` is among those: its first bar from there on, at `logical` where the chart holds it.
+    fn first_from(&self, shape: &DrawingShape, older: usize, time: f64, logical: f64) -> usize {
+        if logical >= 0.0 || older == 0 {
+            return older + logical.ceil().max(0.0) as usize;
+        }
+        let i = self.before[..older].partition_point(|c| (c.open_time as f64) < time);
+        // Drawn on a shorter timeframe, it stands on the bar that holds it.
+        let held = shape.timeframe.is_some_and(|tf| bar_span(tf) < bar_span(self.timeframe)) && i > 0 && self.timeframe.end(self.before[i - 1].open_time) as f64 > time;
+        i - usize::from(held)
+    }
+
+    /// The bars a drawing adds up: how many are `older`, the first, the one after the last closed, and the forming bar where it is among them.
+    fn added(&self, shape: &DrawingShape, a: (f64, f64), b: (f64, f64)) -> Option<(usize, usize, usize, Option<Bar>)> {
+        let (a, b) = if a.1 <= b.1 { (a, b) } else { (b, a) };
+        let (older, n) = (self.older(), self.candles.len());
+        let from = self.first_from(shape, older, a.0, a.1);
+        let to = if b.1 >= 0.0 { older + b.1.floor() as usize + 1 } else { self.before[..older].partition_point(|c| c.open_time as f64 <= b.0) };
+        let live = self.bar(n).filter(|_| to > older + n && from <= older + n);
+        let to = to.min(older + n);
+        (from < to || live.is_some()).then_some((older, from.min(to), to, live))
+    }
+
+    /// The sums kept `of` some bars.
+    fn kept(&self, of: [f64; 5]) -> Option<Sums> {
+        self.sums.borrow().iter().find(|s| s.of == of).cloned()
+    }
+
+    fn keep(&self, sums: &Sums) {
+        let mut all = self.sums.borrow_mut();
+        // A drawing pulled wider leaves its sums behind at every step.
+        if all.len() > 30 {
+            all.clear();
+        }
+        all.retain(|s| s.of != sums.of);
+        all.push(sums.clone());
+    }
+
+    /// `n` sums of closed bars `from` to `to`, each bar's share put in by `add`: kept, or added up now.
+    fn sum(&self, of: [f64; 5], n: usize, older: usize, bars: std::ops::Range<usize>, add: &dyn Fn(&mut [f64], usize, &Candle)) -> Vec<f64> {
+        self.kept(of).unwrap_or_else(|| {
+            let mut sums = Sums { of, span: [0.0; 4], sums: vec![0.0; n], path: Vec::new() };
+            bars.for_each(|i| add(&mut sums.sums, i, self.closed(older, i)));
+            self.keep(&sums);
+            sums
+        }).sums
     }
 
     /// VWAP levels' hourly bars, or with `daily` their daily ones.
@@ -5263,6 +5354,21 @@ impl Chart {
         let first = at.round().max(0.0) as usize;
         let (from, to) = (self.time.logical(0.0).floor().max(0.0) as usize, (self.time.logical(f64::from(self.width)).ceil().max(0.0) as usize).min(n));
         let (mut pv, mut squares, mut v) = (0.0, 0.0, 0.0);
+        let older = self.older();
+        let start = self.first_from(shape, older, shape.points[0].time, at.round());
+        // Those before the screen are added up once for every few hundred bars it is scrolled.
+        let edge = older + (from.saturating_sub(1) / 512 * 512).min(self.candles.len());
+        if start < edge {
+            let of = [self.closed(older, start).open_time as f64, edge as f64 - older as f64, self.times[0], f64::from(style.source), 1.0];
+            let sums = self.sum(of, 3, older, start..edge, &|s, _, b| {
+                let x = source_price(usize::from(style.source), [b.open, b.high, b.low, b.close, b.volume]);
+                s[0] += x * b.volume;
+                s[1] += x * x * b.volume;
+                s[2] += b.volume;
+            });
+            (pv, squares, v) = (sums[0], sums[1], sums[2]);
+        }
+        let first = first.max(edge - older);
         let (mut out, mut bands) = (Vec::new(), Vec::new());
         // One or two points a pixel where bars share it: stretches far shorter draw a patchy line.
         let each = (self.per_column(1.0) / 2).max(1);
@@ -5303,54 +5409,68 @@ impl Chart {
             Some(p) if shape.kind == DrawingKind::VolumeProfile => self.drawing_logical(shape, p.time)?,
             _ => last as f64,
         };
-        let (i0, i1) = (la.min(lb).ceil().max(0.0) as usize, (la.max(lb).floor().max(0.0) as usize).min(last));
-        let bars: Vec<(Bar, f64)> = (i0..=i1)
-            .filter_map(|i| {
-                let b = self.bar(i)?;
-                let taker = self.candles.get(i).and_then(|c| c.taker_buy).filter(|_| !b.live);
-                Some((b, bar_delta(b.volume, taker, b.high, b.low, b.close).0))
-            })
-            .collect();
-        let lo = bars.iter().map(|b| b.0.low).reduce(f64::min)?;
-        let hi = bars.iter().map(|b| b.0.high).reduce(f64::max)?;
-        if !(hi > lo) {
-            return None;
-        }
-        let (lo, step) = if style.by_ticks {
-            let tick = 10f64.powi(-(self.precision() as i32)) * f64::from(style.rows);
-            let step = tick.max((hi - lo) / MOST_ROWS as f64);
-            ((lo / step).floor() * step, step)
-        } else {
-            (lo, (hi - lo) / f64::from(style.rows))
-        };
-        let rows = (((hi - lo) / step).ceil() as usize).clamp(1, MOST_ROWS);
-        let (mut buy, mut sell, mut total) = (vec![0.0f64; rows], vec![0.0f64; rows], vec![0.0f64; rows]);
-        let row_of = |p: f64| (((p - lo) / step).floor().max(0.0) as usize).min(rows - 1);
+        let end = shape.points.get(1).filter(|_| shape.kind == DrawingKind::VolumeProfile).map_or(f64::MAX, |p| p.time);
+        let (older, from, to, live) = self.added(shape, (shape.points[0].time, la), (end, lb))?;
         let developing = style.dev_poc.on || style.dev_va.on;
-        let mid_y = |r: usize| scale.y(lo + step * (r as f64 + 0.5)) as f32;
-        let mut path = Vec::new();
-        for (k, (b, delta)) in bars.iter().enumerate() {
-            let bought = if b.volume > 0.0 { ((b.volume + delta) / 2.0).within(0.0, b.volume) / b.volume } else { 0.0 };
-            let (r0, r1) = (row_of(b.low), row_of(b.high));
+        let time = |i: usize| if i < to { self.closed(older, i).open_time as f64 } else { 0.0 };
+        let tick = if style.by_ticks { 10f64.powi(-(self.precision() as i32)) } else { 0.0 };
+        let of = [time(from), time(to.max(1) - 1), f64::from(style.rows), tick, if developing { style.value_area } else { -1.0 }];
+        let range = |s: [f64; 2], low: f64, high: f64| [s[0].min(low), s[1].max(high)];
+        let with_live = |s: [f64; 2]| live.as_ref().map_or(s, |b| range(s, b.low, b.high));
+        let rows_of = |[lo, hi]: [f64; 2]| {
+            let (lo, step) = if style.by_ticks {
+                let step = (tick * f64::from(style.rows)).max((hi - lo) / MOST_ROWS as f64);
+                ((lo / step).floor() * step, step)
+            } else {
+                (lo, (hi - lo) / f64::from(style.rows))
+            };
+            (lo, step, (((hi - lo) / step).ceil() as usize).clamp(1, MOST_ROWS))
+        };
+        // One bar more in the rows, and where the POC and the value area then stand when those are drawn.
+        let add = |s: &mut Sums, b: &Candle| {
+            let (lo, step, n) = rows_of([s.span[2], s.span[3]]);
+            let row_of = |p: f64| (((p - lo) / step).floor().max(0.0) as usize).min(n - 1);
+            let bought = if b.volume > 0.0 { ((b.volume + bar_delta(b.volume, b.taker_buy, b.high, b.low, b.close).0) / 2.0).within(0.0, b.volume) / b.volume } else { 0.0 };
             let span = b.high - b.low;
-            for r in r0..=r1 {
+            for r in row_of(b.low)..=row_of(b.high) {
                 let share = if span > 0.0 { ((b.high.min(lo + step * (r + 1) as f64) - b.low.max(lo + step * r as f64)).max(0.0)) / span } else { 1.0 };
                 let v = b.volume * share;
-                buy[r] += v * bought;
-                sell[r] += v * (1.0 - bought);
-                total[r] += v;
+                s.sums[r] += v * bought;
+                s.sums[n + r] += v * (1.0 - bought);
+                s.sums[2 * n + r] += v;
             }
             if developing {
-                let poc = (0..rows).fold(0, |m, r| if total[r] > total[m] { r } else { m });
-                let (va_lo, va_hi) = value_area(&total, poc, style.value_area);
-                path.push((self.time.x((i0 + k) as f64) as f32, mid_y(poc), scale.y(lo + step * (va_hi + 1) as f64) as f32, scale.y(lo + step * va_lo as f64) as f32));
+                let (poc, va) = levels_of(&s.sums[2 * n..], style.value_area);
+                s.path.extend([poc, va.0, va.1].map(|r| r as f64));
             }
+        };
+        let add: &dyn Fn(&mut Sums, &Candle) = &add;
+        let mut s = match self.kept(of) {
+            Some(s) if with_live([s.span[0], s.span[1]]) == [s.span[2], s.span[3]] => s,
+            _ => {
+                let closed = (from..to).map(|i| self.closed(older, i)).fold([f64::INFINITY, f64::NEG_INFINITY], |s, c| range(s, c.low, c.high));
+                let whole = with_live(closed);
+                if !(whole[1] > whole[0]) {
+                    return None;
+                }
+                let mut s = Sums { of, span: [closed[0], closed[1], whole[0], whole[1]], sums: vec![0.0; 3 * rows_of(whole).2], path: Vec::new() };
+                (from..to).for_each(|i| add(&mut s, self.closed(older, i)));
+                self.keep(&s);
+                s
+            }
+        };
+        if live.is_some() {
+            self.bars.last().into_iter().for_each(|b| add(&mut s, b));
         }
+        let (lo, step, rows) = rows_of([s.span[2], s.span[3]]);
+        let total = &s.sums[2 * rows..];
         if total.iter().all(|v| *v <= 0.0) {
             return None;
         }
-        let poc = (0..rows).fold(0, |m, r| if total[r] > total[m] { r } else { m });
-        let va = value_area(&total, poc, style.value_area);
+        let (poc, va) = levels_of(total, style.value_area);
+        let (buy, sell) = (&s.sums, &s.sums[rows..]);
+        let y = |r: f64| scale.y(lo + step * r) as f32;
+        let path = s.path.chunks_exact(3).enumerate().map(|(k, p)| (self.time.x((from + k) as f64 - older as f64) as f32, y(p[0] + 0.5), y(p[2] + 1.0), y(p[1]))).collect();
         let (x0, x1) = (self.time.x(la) as f32, self.time.x(lb) as f32);
         Some(Profile {
             rows: (0..rows).map(|r| (scale.y(lo + step * (r + 1) as f64) as f32, scale.y(lo + step * r as f64) as f32, buy[r], sell[r])).collect(),
@@ -5368,26 +5488,28 @@ impl Chart {
     fn regression(&self, shape: &DrawingShape, scale: &PriceScale) -> Option<[(f32, f32); 6]> {
         let la = self.drawing_logical(shape, shape.points[0].time)?;
         let lb = self.drawing_logical(shape, shape.points[1].time)?;
-        let (lo, hi) = (la.min(lb), la.max(lb));
-        let last = self.total_bars().checked_sub(1)? as f64;
-        let (i0, i1) = (lo.ceil().max(0.0) as usize, hi.floor().min(last) as usize);
-        if i1 <= i0 {
+        let (older, from, to, live) = self.added(shape, (shape.points[0].time, la), (shape.points[1].time, lb))?;
+        if to - from + usize::from(live.is_some()) < 2 {
             return None;
         }
-        let (mut n, mut sx, mut sy, mut sxx, mut sxy) = (0.0, 0.0, 0.0, 0.0, 0.0);
-        for i in i0..=i1 {
-            let y = self.bar(i)?.close;
-            let x = i as f64;
-            n += 1.0;
-            sx += x;
-            sy += y;
-            sxx += x * x;
-            sxy += x * y;
+        // Closes are counted from the chart's first, so their squares keep their last digits.
+        let base = self.candles.first().map_or(0.0, |c| c.close);
+        let add = |s: &mut [f64], i: usize, b: &Candle| {
+            let (x, y) = (i as f64 - older as f64, b.close - base);
+            for (s, more) in s.iter_mut().zip([1.0, x, y, x * x, x * y, y * y]) {
+                *s += more;
+            }
+        };
+        let mut s = self.sum([from as f64 - older as f64, to as f64 - older as f64, self.times[0], 0.0, 2.0], 6, older, from..to, &add);
+        if live.is_some() {
+            self.bars.last().into_iter().for_each(|b| add(&mut s, to, b));
         }
+        let (n, sx, sy, sxx, sxy, syy) = (s[0], s[1], s[2], s[3], s[4], s[5]);
         let den = n * sxx - sx * sx;
         let slope = if den.abs() > f64::EPSILON { (n * sxy - sx * sy) / den } else { 0.0 };
-        let at = |x: f64| (sy - slope * sx) / n + slope * x;
-        let var = (i0..=i1).filter_map(|i| self.bar(i).map(|b| (b.close - at(i as f64)).powi(2))).sum::<f64>() / n;
+        let level = (sy - slope * sx) / n;
+        let at = |x: f64| base + level + slope * x;
+        let var = ((syy - level * sy - slope * sxy) / n).max(0.0);
         let dev = 2.0 * var.sqrt();
         let (xa, xb) = (self.time.x(la) as f32, self.time.x(lb) as f32);
         let pt = |x: f32, logical: f64, off: f64| (x, scale.y(at(logical) + off) as f32);
@@ -10649,6 +10771,68 @@ mod tests {
         let tags = drawings::profile_tags(&c.place(&c.drawings[0], false).unwrap(), &theme);
         assert_eq!(tags.len(), 1, "its POC on the price scale");
         assert_eq!(c.drawing_at(right - 3.0, anchored.mid(anchored.poc)), Some(4), "its rows stand against the price scale");
+    }
+
+    #[test]
+    fn drawings_that_add_bars_up_stand_still_as_the_chart_lets_older_bars_go() {
+        let all: Vec<Candle> = candles(3_000).into_iter().enumerate().map(|(i, b)| Candle { open_time: 1_700_000_000_000 + i as i64 * 60_000, ..b }).collect();
+        let at = |i: usize| Anchor { time: all[i].open_time as f64, price: all[i].close };
+        let made = |id: i64, kind: DrawingKind, points: Vec<Anchor>, style: &[(&str, &str)]| DrawingShape { style: DrawingStyle::from_pairs(style.iter().copied()), ..DrawingShape::new(Some(id), kind, points) };
+        let drawn = vec![
+            made(1, DrawingKind::VolumeProfile, vec![at(200), at(2_900)], &[("rows", "60")]),
+            made(2, DrawingKind::VolumeProfile, vec![at(200), at(2_900)], &[("rows", "40"), ("rowsBy", "ticks"), ("devPoc", "1")]),
+            made(3, DrawingKind::AnchoredProfile, vec![at(300)], &[]),
+            made(4, DrawingKind::AnchoredVwap, vec![at(250)], &[]),
+            made(5, DrawingKind::Regression, vec![at(400), at(2_950)], &[]),
+            made(6, DrawingKind::VolumeProfile, vec![at(100), at(900)], &[]),
+        ];
+        let chart = |held: usize, before: bool| {
+            let mut c = Chart::new(ChartTimeframe::M1);
+            c.resize(900.0, 600.0, 1.0);
+            if before {
+                c.set_before(all.clone());
+            }
+            c.set_candles(all[3_000 - held..].to_vec());
+            let (t, last) = (all[2_999].open_time + 60_000, all[2_999]);
+            c.set_live(Some(LiveBar { open_time: t, open: last.close, high: last.high + 1.0, low: last.low - 1.0, close: last.close, volume: 7.0, closed: false }));
+            c.set_drawings(drawn.clone());
+            c.render(1_800_000_000_000);
+            c
+        };
+        // In prices, as each chart has a scale of its own: a profile's levels, and the last of a line.
+        let told = |c: &Chart, i: usize| {
+            let placed = c.place(&c.drawings[i], false)?;
+            let price = |y: f32| c.panes[0].scale.price(f64::from(y));
+            Some(match placed.profile {
+                Some(p) => p.levels.iter().copied().chain([p.rows.iter().map(|r| r.2 + r.3).sum::<f64>(), p.developing.len() as f64]).collect::<Vec<_>>(),
+                // A regression's points say what they are first.
+                None => placed.series.last().map(|q| vec![price(if i == 4 { q.2 } else { q.1 })])?,
+            })
+        };
+        let (whole, near, blind) = (chart(3_000, false), chart(600, true), chart(600, false));
+        for i in 0..drawn.len() {
+            let (a, b) = (told(&whole, i).unwrap(), told(&near, i).unwrap());
+            assert!(a.iter().zip(&b).all(|(x, y)| (x - y).abs() < 1e-3 * x.abs().max(1.0)), "drawing {}: {a:?} then {b:?}", i + 1);
+            assert_ne!(told(&blind, i), Some(b), "drawing {} without the older bars", i + 1);
+        }
+        assert_eq!(told(&near, 0), told(&near, 0), "and the same when it is kept");
+        // The window slid on by a bar: a range closed long ago is not added up again, an anchored one is, and both are as on a chart that never kept any.
+        let mut slid = chart(600, true);
+        let (was, next) = (told(&slid, 0), Candle { open_time: all[2_999].open_time + 60_000, high: all[2_999].high + 40.0, ..all[2_999] });
+        let moved: Vec<Candle> = all[2_401..].iter().copied().chain([next]).collect();
+        slid.set_candles(moved.clone());
+        let mut fresh = Chart::new(ChartTimeframe::M1);
+        fresh.resize(900.0, 600.0, 1.0);
+        fresh.set_before(all.clone());
+        fresh.set_candles(moved);
+        fresh.set_drawings(drawn.clone());
+        for c in [&mut slid, &mut fresh] {
+            c.render(1_800_000_000_000);
+        }
+        assert_eq!(told(&slid, 0), was);
+        for i in 0..3 {
+            assert_eq!(told(&slid, i), told(&fresh, i), "drawing {}", i + 1);
+        }
     }
 
     #[test]

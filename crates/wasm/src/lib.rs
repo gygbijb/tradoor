@@ -155,6 +155,12 @@ impl ChartEngine {
         self.chart.set_candles(with_taker(candles(time, open, high, low, close, volume), buy));
     }
 
+    /// Closed bars from before those held, for the drawings that add bars up from further back.
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_before(&mut self, time: &[f64], open: &[f64], high: &[f64], low: &[f64], close: &[f64], volume: &[f64], buy: &[f64]) {
+        self.chart.set_before(with_taker(candles(time, open, high, low, close, volume), buy));
+    }
+
     /// The daily bars the chart's own were folded from, for key levels that open
     /// inside a bar longer than a day. Empty clears them.
     pub fn set_days(&mut self, time: &[f64], open: &[f64], high: &[f64], low: &[f64], close: &[f64]) {
